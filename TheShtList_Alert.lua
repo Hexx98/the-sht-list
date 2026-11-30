@@ -509,7 +509,7 @@ function alert.debug(arg)
         if not live and #hist == 0 then
             say("  no run recorded on this character - proof of contact will refuse everything")
         end
-        say("/tsl debug alert [status | proof | fakerun <name> [world] | faketoast | fakealert | cap]")
+        say("/tsl debug alert [status | proof | fakerun <name> [world] | forgetruns | faketoast | fakealert | cap]")
 
     elseif what == "proof" then
         -- Checks proof of contact against everyone in the current/last run, so
@@ -622,6 +622,27 @@ function alert.debug(arg)
         local can, why = alert.eligible(guid)
         say(can and ns.color(ns.GREEN, "  proof of contact now passes - Tell the guild should be available")
                 or ("  still can't alert: " .. tostring(why)))
+
+    elseif what == "forgetruns" then
+        -- Clears your own kept runs. Not dev-gated, because forgetting a run can
+        -- only ever REMOVE your ability to alert -- there is nothing to forge
+        -- here, which is the opposite of fakerun.
+        --
+        -- It exists because a fabricated run is indistinguishable from a real one
+        -- to everything except the eye, and the upgrade to run history folded the
+        -- old single lastRun in -- test runs included. Leaves a LIVE run alone:
+        -- wiping that mid-dungeon would lose the members it has collected and
+        -- silently restart the run, which is a worse outcome than a stale record.
+        local B = TheShtListBackup
+        local n = 0
+        if type(B) == "table" then
+            if type(B.runs) == "table" then n = #B.runs end
+            B.runs, B.lastRun = {}, nil
+        end
+        say(("forgot %d kept run(s). Proof of contact and /tsl rate have nothing to work from until your next group."):format(n))
+        if B and B.run then
+            say(grey("  the run you are in right now is untouched - leave the group to end it normally."))
+        end
 
     elseif what == "cap" then
         if rest == "reset" then
