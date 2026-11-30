@@ -501,7 +501,31 @@ is exactly what the current 46-entry list is.
    and the dispute count unchanged through expiry — so the index is built from
    the live set rather than a stale one. The poisoning vector above is recorded,
    not solved.
-7. Settings UI and the opt-in flow.
+7. ~~Settings UI and the opt-in flow.~~ **Done 2026-11-30 —
+   `TheShtList_Sharing.lua` + a Settings tab.** Verified in game: the opt-in
+   dialog, the panel tracking state, retention cycling, mute/unmute, and the
+   consent gate proven in BOTH directions — refused while opted out, accepted
+   while opted in.
+
+   **This step added a master switch (`shareOptIn`) that this document does not
+   name.** The settings block gives per-feature defaults plus one sequencing
+   rule: `recvAlerts` is "only reachable once sharing has been opted into".
+   Defaults cannot express that — "off until you say yes once" needs somewhere to
+   record the yes, or `recvAlerts = true` means a fresh install quietly
+   accumulating other people's judgments.
+
+   The consent gate sits at a single choke point inside `comm.send`, which is a
+   deliberate layering violation (transport asking a policy question) taken
+   because a feature that forgets to check consent must not be able to broadcast.
+   Note that the features' own checks run first, so going through a feature never
+   exercises the choke point — `/tsl debug comm gated` exists to test it
+   directly, after the original test turned out to reach only `ask.start`'s
+   guard.
+
+   Opting out stops everything but does not delete claims already held; they age
+   out. The expiry caveat from the retention section is repeated in the Settings
+   tab, not just the dialog, because it is the one thing a user could reasonably
+   feel misled about later.
 
 Shipping 1–4 alone would already be a useful release, and it stays reversible in
 a way a merged, permanent shared list never is.
