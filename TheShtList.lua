@@ -1036,10 +1036,15 @@ SlashCmdList.THESHITLIST = function(msg)
     elseif cmd == "ask" then
         if ns.ask then ns.ask.command(rest) else say("guild sharing didn't load.") end
     elseif cmd == "answerasks" then
-        db.settings.answerAsks = not db.settings.answerAsks
-        say("answering guild asks " .. onOff(db.settings.answerAsks))
-        if db.settings.answerAsks then
-            say(color(GREY, "a guildmate asking about someone on your list now gets your tags, with your name on them. Your notes and thumbs never leave."))
+        -- Through the policy module, so flipping this before opting in asks the
+        -- question instead of storing a preference that cannot take effect.
+        if not ns.sharing then say("sharing didn't load.") return end
+        local now = ns.sharing.toggle("answerAsks")
+        if now ~= nil then
+            say("answering guild asks " .. onOff(now))
+            if now then
+                say(color(GREY, "a guildmate asking about someone on your list now gets your tags, with your name on them. Your notes and thumbs never leave."))
+            end
         end
     elseif cmd == "debug" then
         -- developer only, and not in /tsl help on purpose. Nothing here sends
@@ -1052,8 +1057,10 @@ SlashCmdList.THESHITLIST = function(msg)
             if ns.guild and ns.guild.debug then ns.guild.debug(more) else say("guild module didn't load.") end
         elseif which == "ask" then
             if ns.ask and ns.ask.debug then ns.ask.debug(more) else say("ask module didn't load.") end
+        elseif which == "sharing" then
+            if ns.sharing and ns.sharing.debug then ns.sharing.debug(more) else say("sharing module didn't load.") end
         else
-            say("/tsl debug comm | guild | ask")
+            say("/tsl debug comm | guild | ask | sharing")
         end
     elseif cmd == "" or cmd == "show" then
         if ns.toggleWindow then ns.toggleWindow() end

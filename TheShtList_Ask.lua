@@ -85,8 +85,10 @@ end
 -- has them", because anything else leaks who is online.
 local function onAsk(fields, sender, fromSelf)
     if fromSelf then return end   -- you already know what is in your own list
-    local settings = ns.db and ns.db.settings
-    if not settings or not settings.answerAsks then return end
+    -- canAnswer() is opt-in AND answerAsks: a preference stored before anyone
+    -- agreed to share must not take effect on its own.
+    if not (ns.sharing and ns.sharing.canAnswer()) then return end
+    if ns.sharing.isMuted(sender) then return end
 
     -- If the saved list failed to load this session, My list is empty-looking
     -- rather than empty. Answering from it would be answering from nothing.
@@ -165,6 +167,9 @@ end
 local function onReply(fields, sender, fromSelf)
     if not pending then return end
     if not sender or sender == "" then return end
+    -- A mute covers everything that sender sends, not just alerts: an unwanted
+    -- answer is as unwanted as an unwanted flag.
+    if ns.sharing and ns.sharing.isMuted(sender) then return end
     local guid, nonce, ids, lastSeen = fields[1], fields[2], fields[3], fields[4]
     if guid ~= pending.guid or nonce ~= pending.nonce then return end
     if pending.replies[sender] then return end   -- at most once per nonce
@@ -187,6 +192,15 @@ function ask.start(snap)
     end
     if pending then
         say("already asking about " .. (pending.name or "someone") .. " - give it a few seconds.")
+        return false
+    end
+    if not ns.sharing then say("sharing policy didn't load.") return false end
+    if not ns.sharing.enabled() then
+        -- THE opt-in flow. The moment you first reach for a sharing feature is
+        -- when the question is relevant and when you have the context to answer
+        -- it -- not a settings page you may never open, and certainly not a
+        -- popup at login before you have any idea what it is for.
+        ns.sharing.promptOptIn(function() ask.start(snap) end)
         return false
     end
     if not (ns.comm and ns.comm.isReady()) then
@@ -356,10 +370,16 @@ function ask.debug(arg)
         injectReplies()
 
     elseif what == "answerasks" then
+        -- Raw toggle, no opt-in prompt, because being asked a consent question
+        -- mid-test is noise. It does mean the setting can be ON while having no
+        -- effect, so say so rather than letting that look like a bug.
         local s = ns.db and ns.db.settings
         if not s then return end
         s.answerAsks = not s.answerAsks
-        say("answering asks is now " .. (s.answerAsks and "ON" or "OFF"))
+        say("answerAsks is now " .. (s.answerAsks and "ON" or "OFF"))
+        if s.answerAsks and not (ns.sharing and ns.sharing.enabled()) then
+            say(grey("  but guild sharing is opted OUT, so nothing will answer. /tsl ask prompts the opt-in."))
+        end
 
     else
         local s = ns.db and ns.db.settings

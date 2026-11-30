@@ -282,12 +282,32 @@ local function transmit(body, attempt, onDone)
     if onDone then onDone(false, code) end
 end
 
--- comm.send(kind, fields, onDone) -> accepted, reason
+-- comm.send(kind, fields, onDone, opts) -> accepted, reason
 --
 -- "accepted" only means it passed our own checks and was handed to the client.
 -- onDone(true, code) is the real confirmation that it went, which is what makes
 -- "did my retraction reach the guild?" answerable.
-function comm.send(kind, fields, onDone)
+--
+-- opts.bypassOptIn: for the debug ping only, which has to work before anyone has
+-- opted into anything in order to test the transport at all.
+function comm.send(kind, fields, onDone, opts)
+    -- A deliberate layering violation: transport asking a policy question. One
+    -- choke point is worth more than clean layers here, because the failure it
+    -- prevents is broadcasting someone's private judgments to a guild that never
+    -- agreed to any of it. A future feature that forgets to check consent cannot
+    -- get past this line.
+    if not (opts and opts.bypassOptIn) then
+        if not ns.sharing then
+            stats.refused = stats.refused + 1
+            return false, note("refused: sharing policy module didn't load")
+        end
+        local ok, why = ns.sharing.canSend()
+        if not ok then
+            stats.refused = stats.refused + 1
+            return false, note("refused: %s", tostring(why))
+        end
+    end
+
     if not registered then
         stats.refused = stats.refused + 1
         return false, note("refused: prefix not registered (code %s)", tostring(registerCode))
@@ -478,7 +498,7 @@ function comm.debug(arg)
             say(("ping %s: %s%s"):format(sent and "accepted by the server" or "did NOT go",
                 tostring(code and codeName(code) or extra or "?"),
                 sent and " -- watch for it coming back" or ""))
-        end)
+        end, { bypassOptIn = true })
         if ok then say("ping " .. nonce .. " handed to the client")
         else say("ping refused: " .. tostring(why)) end
     elseif what == "oversize" then

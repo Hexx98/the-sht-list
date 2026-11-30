@@ -139,7 +139,144 @@ local function plainButton(parent, text, width, height)
     return b
 end
 
-local update -- forward
+local update, refreshSettings -- forward
+
+-- ------------------------------------------------------------------ settings panel
+--
+-- Only the settings that DO something appear here. recvAlerts and shareAlerts
+-- are in DESIGN.md's settings block but alerts are step 5, and a greyed-out
+-- control for a feature that does not exist reads as broken rather than as
+-- forthcoming. One line says they are coming instead.
+local MUTE_ROWS = 6
+
+local function settingRow(parent, label, desc, y, width)
+    local b = plainButton(parent, label, width or 300, 24)
+    b:SetPoint("TOPLEFT", 0, y)
+    b.text:ClearAllPoints()
+    b.text:SetPoint("LEFT", 8, 0)
+    b.text:SetJustifyH("LEFT")
+    b.desc = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    b.desc:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 3, -2)
+    b.desc:SetWidth(WIDTH - 50)
+    b.desc:SetJustifyH("LEFT")
+    b.desc:SetText(desc or "")
+    return b
+end
+
+local function buildSettings()
+    local p = CreateFrame("Frame", nil, win)
+    p:SetPoint("TOPLEFT", 16, -72)
+    p:SetPoint("BOTTOMRIGHT", -16, 40)
+    p:Hide()
+
+    p.master = settingRow(p, "", "", 0, 320)
+    p.master:SetScript("OnClick", function()
+        if not ns.sharing then return end
+        if ns.sharing.enabled() then ns.sharing.optOut() else ns.sharing.promptOptIn() end
+        update()
+    end)
+
+    p.answer = settingRow(p, "", "", -56, 320)
+    p.answer:SetScript("OnClick", function()
+        if not ns.sharing then return end
+        ns.sharing.toggle("answerAsks")
+        update()
+    end)
+
+    p.ttl = settingRow(p, "", "", -112, 320)
+    p.ttl:SetScript("OnClick", function()
+        if not (ns.guild and ns.sharing) then return end
+        local presets = ns.guild.TTL_PRESETS
+        local cur, nextDays = ns.guild.ttlDays(), presets[1].days
+        for i, pr in ipairs(presets) do
+            if pr.days == cur then nextDays = presets[(i % #presets) + 1].days; break end
+        end
+        local ok, dropped = ns.guild.setTTL(nextDays)
+        if ok and dropped and dropped > 0 then
+            ns.say(("shortening the retention dropped %d claim(s) straight away."):format(dropped))
+        end
+        update()
+    end)
+
+    p.mutedTitle = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    p.mutedTitle:SetPoint("TOPLEFT", 0, -172)
+    p.mutedTitle:SetJustifyH("LEFT")
+
+    p.muteButtons = {}
+    for i = 1, MUTE_ROWS do
+        local b = plainButton(p, "", 300, 20)
+        b:SetPoint("TOPLEFT", 8, -192 - (i - 1) * 22)
+        b.text:ClearAllPoints()
+        b.text:SetPoint("LEFT", 6, 0)
+        b.text:SetJustifyH("LEFT")
+        b:SetScript("OnClick", function()
+            if b.sender and ns.sharing then
+                ns.sharing.unmute(b.sender)
+                ns.say("unmuted " .. b.sender .. ".")
+                update()
+            end
+        end)
+        b:Hide()
+        p.muteButtons[i] = b
+    end
+
+    p.footer = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.footer:SetPoint("BOTTOMLEFT", 0, 4)
+    p.footer:SetWidth(WIDTH - 50)
+    p.footer:SetJustifyH("LEFT")
+    -- Said in the UI, not just in the opt-in dialog, because it is the one thing
+    -- about this feature a user could reasonably feel misled about later.
+    p.footer:SetText("Retention is your setting, on your computer. Other people choose their own, "
+        .. "and nothing stops someone keeping your flags longer - this addon is editable Lua on "
+        .. "their machine. Expiry is a courtesy, not a guarantee.\n"
+        .. "Settings for sending and receiving alerts appear here once alerts are built.")
+
+    win.settingsPanel = p
+end
+
+function refreshSettings()
+    local p = win and win.settingsPanel
+    if not p or not ns.sharing then return end
+    local on = ns.sharing.enabled()
+
+    p.master.text:SetText((on and ns.color(ns.GREEN, "[on]") or ns.color(ns.GREY, "[off]"))
+        .. "  Guild sharing")
+    p.master.desc:SetText(on
+        and "Click to turn off. Nothing will be sent or accepted; claims you already hold stay and age out."
+        or "Off. Nothing leaves this machine and nothing is accepted. Click to see what turning it on means.")
+    p.master:SetSelected(on)
+
+    local answering = ns.sharing.canAnswer()
+    p.answer.text:SetText((answering and ns.color(ns.GREEN, "[on]") or ns.color(ns.GREY, "[off]"))
+        .. "  Answer other people's asks")
+    p.answer.desc:SetText(answering
+        and "A guildmate asking about someone on your list gets your tags, with your character name attached. Your notes and thumbs never travel."
+        or "Nobody gets an answer from you. Asking is still a button you click, one player at a time.")
+    p.answer:SetSelected(answering)
+
+    p.ttl.text:SetText("Keep guild claims for:  " .. ns.color(ns.YELLOW, ns.guild.ttlLabel()))
+    p.ttl.desc:SetText("Click to cycle. Shortening it drops older claims immediately. Ages are always shown, so an old claim never reads as fresh.")
+
+    local muted = ns.sharing.mutedList()
+    if #muted == 0 then
+        p.mutedTitle:SetText(ns.color(ns.GREY, "Nobody muted."))
+    else
+        p.mutedTitle:SetText("Muted (" .. #muted .. ") - click to unmute:")
+    end
+    for i, b in ipairs(p.muteButtons) do
+        local sender = muted[i]
+        b.sender = sender
+        if sender then
+            b.text:SetText(ns.color(ns.GREY, "[unmute]  ") .. sender)
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    if #muted > MUTE_ROWS then
+        p.mutedTitle:SetText(("Muted (%d, showing %d) - click to unmute:"):format(#muted, MUTE_ROWS))
+    end
+end
 
 local function openRowMenu(row)
     local item = row.item
@@ -290,12 +427,14 @@ local function build()
     -- below keep the positions they already have. Two lists that are never
     -- conflated deserve two visibly separate views, not a mixed list with
     -- different colours.
-    local tabGuild = plainButton(win, "Guild", 64)
-    tabGuild:SetPoint("TOPRIGHT", -38, -14)
-    local tabMine = plainButton(win, "Mine", 64)
+    local tabSettings = plainButton(win, "Settings", 70)
+    tabSettings:SetPoint("TOPRIGHT", -38, -14)
+    local tabGuild = plainButton(win, "Guild", 58)
+    tabGuild:SetPoint("RIGHT", tabSettings, "LEFT", -4, 0)
+    local tabMine = plainButton(win, "Mine", 52)
     tabMine:SetPoint("RIGHT", tabGuild, "LEFT", -4, 0)
-    tabMine.value, tabGuild.value = "mine", "guild"
-    win.tabButtons = { tabMine, tabGuild }
+    tabMine.value, tabGuild.value, tabSettings.value = "mine", "guild", "settings"
+    win.tabButtons = { tabMine, tabGuild, tabSettings }
     for _, b in ipairs(win.tabButtons) do
         b:SetScript("OnClick", function()
             view = b.value
@@ -396,11 +535,34 @@ local function build()
         offset = offset - delta * 3
         update()
     end)
+    buildSettings()
+
     win:SetScript("OnShow", function() update() end)
 end
 
 function update()
     if not win then return end
+    for _, b in ipairs(win.tabButtons) do b:SetSelected(b.value == view) end
+
+    -- Settings is a form, not a list, so it takes the whole body and everything
+    -- built for browsing goes away rather than being left visible and inert.
+    if view == "settings" then
+        for _, row in ipairs(rows) do row:Hide() end
+        for _, b in ipairs(win.filterButtons) do b:Hide() end
+        win.sortButton:Hide()
+        win.search:Hide()
+        win.empty:Hide()
+        win.prevButton:Hide()
+        win.nextButton:Hide()
+        win.pageText:SetText("")
+        win.count:SetText("")
+        win.settingsPanel:Show()
+        refreshSettings()
+        return
+    end
+    win.settingsPanel:Hide()
+    win.search:Show()
+
     local guildView = (view == "guild") and ns.guild ~= nil
     if guildView then collectGuild() else collect() end
     local maxOffset = math.max(0, #results - ROWS)
@@ -410,14 +572,13 @@ function update()
     for _, e in pairs(ns.players or {}) do if ns.isActive(e) then total = total + 1 end end
 
     if guildView then
+        -- Kept short: three tabs now share the title line, and the retention
+        -- figure has a home of its own in the Settings tab and the tooltip.
         local p, c = ns.guild.count()
-        win.count:SetText(c .. " claim" .. (c == 1 and "" or "s") .. " on " .. p .. " player" .. (p == 1 and "" or "s")
-            .. ns.color(ns.GREY, "  -  held up to " .. ns.guild.ttlLabel()))
+        win.count:SetText(c .. " claim" .. (c == 1 and "" or "s") .. " on " .. p .. " player" .. (p == 1 and "" or "s"))
     else
         win.count:SetText(total .. " player" .. (total == 1 and "" or "s"))
     end
-
-    for _, b in ipairs(win.tabButtons) do b:SetSelected(b.value == view) end
 
     -- The verdict filters and the sort modes are properties of My list. A guild
     -- claim has no verdict and no tally, so showing those controls here would
@@ -480,10 +641,13 @@ function update()
             local _, held = ns.guild.count()
             if held > 0 then
                 win.empty:SetText("No guild claims match that search.")
+            elseif ns.sharing and not ns.sharing.enabled() then
+                win.empty:SetText("Guild sharing is off.\n\n"
+                    .. "Nothing leaves this machine and nothing is accepted.\n"
+                    .. "The Settings tab says exactly what turning it on would mean.")
             else
                 win.empty:SetText("Nothing has been shared with you.\n\n"
-                    .. "Guild sharing isn't finished yet, so nothing arrives here on its own.\n"
-                    .. "Claims other people send would show up here - attributed, dated, and "
+                    .. "Claims other people send show up here - attributed, dated, and "
                     .. "separate from your own list, which they never touch.")
             end
             win.empty:Show()
