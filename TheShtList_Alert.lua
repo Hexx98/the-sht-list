@@ -89,7 +89,12 @@ function alert.proof(guid)
     local run, m = proofFrom(B.run, guid, now)
     if not run then run, m = proofFrom(B.lastRun, guid, now) end
     if not run then
-        return nil, "you haven't grouped with them in the last " .. (ALERT_WINDOW / 3600) .. " hours"
+        -- Says "dungeon or raid" because that is what it actually checks:
+        -- instanceKey() only returns a key for party/raid instances, so the run
+        -- tracker records nothing for an open-world group. "You haven't grouped
+        -- with them" was true of the data and misleading about the rule.
+        return nil, ("you haven't been in a dungeon or raid with them in the last %d hours")
+            :format(ALERT_WINDOW / 3600)
     end
     return run, m
 end

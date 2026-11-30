@@ -136,6 +136,34 @@ What this buys:
 Ask-the-guild replies are *not* gated this way: answering "yes, he's on my list"
 reveals nothing you did not already choose to record.
 
+### It is narrower than "grouped" — found in testing, 2026-11-30
+
+`run.members` is only populated inside a **dungeon or raid instance**:
+`instanceKey()` returns a key for `itype == "party"` or `"raid"` and nil for
+everything else, so an open-world group records no run at all. Proof of contact
+therefore reads "you were in an instance with them", not "you grouped with them".
+
+**That is a real gap, not just wording.** Ninja looting is not dungeon-only — a
+world boss, a rare spawn, a quest group sharing a drop are all open-world, and
+none of them can currently be alerted about. The person wronged in exactly the
+situation the feature exists for may find it refuses to help them.
+
+Options, undecided:
+
+1. **Leave it.** Instances are where the design's examples happen, and the
+   narrow rule is the one with the cleanest evidence — a shared instance is
+   unambiguous, whereas "was in a group" includes a party someone was in for
+   fifteen seconds.
+2. **Track open-world groups too**, with a shorter window. More coverage, weaker
+   evidence, and a new way to manufacture contact: invite someone, wait, flag
+   them. The instance requirement makes fabricated contact cost a dungeon run.
+3. **Track them but mark the claim differently**, so a receiver can see whether
+   the claimed contact was an instance or a group invite and weigh it.
+
+Option 2's manufactured-contact problem is the reason this is not obvious. The
+instance requirement is not just stricter, it is *expensive to fake*, and that is
+most of what makes proof of contact worth anything.
+
 ## Transport
 
 `C_ChatInfo.RegisterAddonMessagePrefix("TSL")`, `C_ChatInfo.SendAddonMessage`
