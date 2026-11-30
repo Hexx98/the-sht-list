@@ -13,6 +13,7 @@ TheShtList_Comm.lua
 TheShtList_Guild.lua
 TheShtList_Sharing.lua
 TheShtList_Ask.lua
+TheShtList_Alert.lua
 TheShtList_Window.lua
 TheShtList_Rate.lua
 TheShtList_LFG.lua

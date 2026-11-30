@@ -143,11 +143,10 @@ local update, refreshSettings -- forward
 
 -- ------------------------------------------------------------------ settings panel
 --
--- Only the settings that DO something appear here. recvAlerts and shareAlerts
--- are in DESIGN.md's settings block but alerts are step 5, and a greyed-out
--- control for a feature that does not exist reads as broken rather than as
--- forthcoming. One line says they are coming instead.
-local MUTE_ROWS = 6
+-- All five of DESIGN.md's settings are live now that alerts exist. Four mute
+-- rows rather than six: with two more toggles above, six ran into the footer,
+-- and the count in the heading says when there are more than are shown.
+local MUTE_ROWS = 4
 
 local function settingRow(parent, label, desc, y, width)
     local b = plainButton(parent, label, width or 300, 24)
@@ -179,13 +178,25 @@ local function buildSettings()
         if ns.sharing.enabled() then ns.sharing.optOut() else ns.sharing.promptOptIn() end
     end)
 
-    p.answer = settingRow(p, "", "", -56, 320)
+    p.answer = settingRow(p, "", "", -50, 320)
     p.answer:SetScript("OnClick", function()
         if not ns.sharing then return end
         ns.sharing.toggle("answerAsks")
     end)
 
-    p.ttl = settingRow(p, "", "", -112, 320)
+    p.shareAlerts = settingRow(p, "", "", -100, 320)
+    p.shareAlerts:SetScript("OnClick", function()
+        if not ns.sharing then return end
+        ns.sharing.toggle("shareAlerts")
+    end)
+
+    p.recvAlerts = settingRow(p, "", "", -150, 320)
+    p.recvAlerts:SetScript("OnClick", function()
+        if not ns.sharing then return end
+        ns.sharing.toggle("recvAlerts")
+    end)
+
+    p.ttl = settingRow(p, "", "", -200, 320)
     p.ttl:SetScript("OnClick", function()
         if not (ns.guild and ns.sharing) then return end
         local presets = ns.guild.TTL_PRESETS
@@ -201,13 +212,13 @@ local function buildSettings()
     end)
 
     p.mutedTitle = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    p.mutedTitle:SetPoint("TOPLEFT", 0, -172)
+    p.mutedTitle:SetPoint("TOPLEFT", 0, -252)
     p.mutedTitle:SetJustifyH("LEFT")
 
     p.muteButtons = {}
     for i = 1, MUTE_ROWS do
         local b = plainButton(p, "", 300, 20)
-        b:SetPoint("TOPLEFT", 8, -192 - (i - 1) * 22)
+        b:SetPoint("TOPLEFT", 8, -270 - (i - 1) * 21)
         b.text:ClearAllPoints()
         b.text:SetPoint("LEFT", 6, 0)
         b.text:SetJustifyH("LEFT")
@@ -230,8 +241,7 @@ local function buildSettings()
     -- about this feature a user could reasonably feel misled about later.
     p.footer:SetText("Retention is your setting, on your computer. Other people choose their own, "
         .. "and nothing stops someone keeping your flags longer - this addon is editable Lua on "
-        .. "their machine. Expiry is a courtesy, not a guarantee.\n"
-        .. "Settings for sending and receiving alerts appear here once alerts are built.")
+        .. "their machine. Expiry is a courtesy, not a guarantee, and what you send you've sent.")
 
     win.settingsPanel = p
 end
@@ -255,6 +265,23 @@ function refreshSettings()
         and "A guildmate asking about someone on your list gets your tags, with your character name attached. Your notes and thumbs never travel."
         or "Nobody gets an answer from you. Asking is still a button you click, one player at a time.")
     p.answer:SetSelected(answering)
+
+    local sending = ns.sharing.canAlert()
+    p.shareAlerts.text:SetText((sending and ns.color(ns.GREEN, "[on]") or ns.color(ns.GREY, "[off]"))
+        .. "  Tell the guild after a bad run")
+    p.shareAlerts.desc:SetText(sending
+        and ((ns.alert and ("%d of %d left today. Only players you grouped with in the last %d hours, only bad tags, and your name goes with it.")
+             :format(ns.alert.remaining(), ns.alert.ALERT_CAP, ns.alert.ALERT_WINDOW / 3600)) or "On.")
+        or "Off. Nobody hears about your bad runs unless you turn this on, and even then it's three a day.")
+    p.shareAlerts:SetSelected(sending)
+
+    local receiving = ns.sharing.canReceive()
+    p.recvAlerts.text:SetText((receiving and ns.color(ns.GREEN, "[on]") or ns.color(ns.GREY, "[off]"))
+        .. "  Keep alerts other people send")
+    p.recvAlerts.desc:SetText(receiving
+        and "Shown once, then kept in the Guild tab. They never fire your group-join warning - only your own list does that."
+        or "Off. Alerts sent to the guild are ignored and not stored.")
+    p.recvAlerts:SetSelected(receiving)
 
     p.ttl.text:SetText("Keep guild claims for:  " .. ns.color(ns.YELLOW, ns.guild.ttlLabel()))
     p.ttl.desc:SetText("Click to cycle. Shortening it drops older claims immediately. Ages are always shown, so an old claim never reads as fresh.")
@@ -288,7 +315,33 @@ local function openRowMenu(row)
     -- is, say so rather than opening a rating menu that would look like editing
     -- their claim.
     if view == "guild" then
-        ns.say("that's " .. tostring(item.sender) .. "'s claim, not yours - copying guild claims into your own list isn't built yet.")
+        local e, claim = item.entry, item.claim
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then
+            ns.say("this client has no MenuUtil.CreateContextMenu - can't act on claims from the window.")
+            return
+        end
+        MenuUtil.CreateContextMenu(row, function(owner, root)
+            root:CreateTitle(ns.classColored(e, e.name or "?"))
+            -- Said every time the menu opens. The whole design rests on a guild
+            -- claim never quietly becoming your own opinion.
+            root:CreateTitle(ns.color(ns.GREY, item.sender .. "'s claim, not yours"))
+            if ns.alert then
+                root:CreateButton("Copy to my list", function()
+                    ns.alert.copyToMyList(item.guid, e.name, e.class, claim.tags)
+                end)
+            end
+            if ns.sharing then
+                root:CreateButton("Mute " .. item.sender, function()
+                    ns.sharing.mute(item.sender)
+                    ns.say("muted " .. item.sender .. " - undo it in Settings.")
+                end)
+            end
+            root:CreateDivider()
+            root:CreateButton(ns.color(ns.GREY, "Forget this claim"), function()
+                ns.guild.removeClaim(item.guid, item.sender)
+                update()
+            end)
+        end)
         return
     end
     local e = item.e
@@ -342,6 +395,7 @@ local function showClaimTooltip(row)
 
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Held for up to " .. ns.guild.ttlLabel() .. ", then dropped", 0.6, 0.6, 0.6)
+    GameTooltip:AddLine("Click to copy to your list, mute them, or forget it", 0.4, 0.8, 1)
     GameTooltip:Show()
 end
 

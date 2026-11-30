@@ -312,11 +312,15 @@ the window marks rows without rescanning per row. Detection matches on NAMES
 rather than GUIDs, which is forced rather than chosen: claims are keyed by the
 sender string the wire gives us, and a subject's `name` is the same kind of
 string, so the two share one namespace. A pair must name the same place and fall
-within 30 minutes on `runAt` — a tolerance only needed because `runAt` is stamped
-from each sender's own clock. **If step 5 stamps it with `GetServerTime()` the
-two clients agree exactly**, and the tolerance stops mattering; it stays anyway,
-because equality that turns out to be wrong would silently stop detecting
-disputes altogether.
+within 30 minutes on `runAt` — a tolerance needed because `runAt` is stamped from
+each sender's own clock.
+
+**Decided in step 5: we are NOT switching to `GetServerTime()`.** It would let
+two clients agree exactly, but `run.start` is written with `time()` when the run
+begins, so converting at send time means applying an offset measured at a
+different moment — and a version sending server time alongside versions sending
+local time would put two time bases on one channel, where the failure is silent.
+The tolerance covers ordinary skew, so it earns its keep instead.
 
 Ask replies carry neither `where` nor `runAt` and so can never be disputed,
 which is right: nobody was answering about a run.

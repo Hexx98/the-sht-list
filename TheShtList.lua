@@ -559,11 +559,25 @@ local function populateRatingMenu(sub, snap, noVotes)
     addGroup("Good", false)
     sub:CreateDivider()
     sub:CreateButton((e and e.note and not e.removed) and "Edit note..." or "Add note...", function() editNote(snap) end)
-    -- Asking is the one entry here that leaves this machine, so it is a separate
-    -- click below a divider rather than sitting among the rating controls.
-    if ns.ask and IsInGuild and IsInGuild() then
+    -- The two entries that leave this machine, below a divider rather than
+    -- sitting among the rating controls.
+    if IsInGuild and IsInGuild() then
         sub:CreateDivider()
-        sub:CreateButton("Ask the guild about them", function() ns.ask.start(snap) end)
+        if ns.ask then
+            sub:CreateButton("Ask the guild about them", function() ns.ask.start(snap) end)
+        end
+        -- Telling the guild is shown with its reason when it is not available,
+        -- rather than hidden: "why can't I" is a worse experience than "you
+        -- can't, and here is the rule".
+        if ns.alert then
+            local can, why = ns.alert.eligible(snap.guid)
+            if can then
+                sub:CreateButton(color(RED, "Tell the guild (" .. ns.alert.remaining() .. " left today)"),
+                    function() ns.alert.send(snap) end)
+            else
+                sub:CreateTitle(color(GREY, "Can't tell the guild: " .. tostring(why)))
+            end
+        end
     end
     if isActive(e) then
         sub:CreateButton(color(GREY, "Remove from list"), function() removeEntry(snap.guid) end)
@@ -1046,6 +1060,8 @@ SlashCmdList.THESHITLIST = function(msg)
                 say(color(GREY, "a guildmate asking about someone on your list now gets your tags, with your name on them. Your notes and thumbs never leave."))
             end
         end
+    elseif cmd == "untell" then
+        if ns.alert then ns.alert.retract(nil) else say("alerts didn't load.") end
     elseif cmd == "debug" then
         -- developer only, and not in /tsl help on purpose. Nothing here sends
         -- anything unless you type "comm ping" yourself.
@@ -1059,8 +1075,10 @@ SlashCmdList.THESHITLIST = function(msg)
             if ns.ask and ns.ask.debug then ns.ask.debug(more) else say("ask module didn't load.") end
         elseif which == "sharing" then
             if ns.sharing and ns.sharing.debug then ns.sharing.debug(more) else say("sharing module didn't load.") end
+        elseif which == "alert" then
+            if ns.alert and ns.alert.debug then ns.alert.debug(more) else say("alert module didn't load.") end
         else
-            say("/tsl debug comm | guild | ask | sharing")
+            say("/tsl debug comm | guild | ask | sharing | alert")
         end
     elseif cmd == "" or cmd == "show" then
         if ns.toggleWindow then ns.toggleWindow() end
