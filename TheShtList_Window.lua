@@ -170,17 +170,19 @@ local function buildSettings()
     p:Hide()
 
     p.master = settingRow(p, "", "", 0, 320)
+    -- No update() after either of these. The policy functions refresh the UI
+    -- themselves, which is what makes the opt-in dialog work: it returns
+    -- immediately and resolves whenever the user answers, so a refresh here
+    -- would run before the answer and leave the panel contradicting chat.
     p.master:SetScript("OnClick", function()
         if not ns.sharing then return end
         if ns.sharing.enabled() then ns.sharing.optOut() else ns.sharing.promptOptIn() end
-        update()
     end)
 
     p.answer = settingRow(p, "", "", -56, 320)
     p.answer:SetScript("OnClick", function()
         if not ns.sharing then return end
         ns.sharing.toggle("answerAsks")
-        update()
     end)
 
     p.ttl = settingRow(p, "", "", -112, 320)

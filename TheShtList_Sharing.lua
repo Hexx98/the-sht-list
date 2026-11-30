@@ -45,6 +45,16 @@ local function say(...)
     if ns.say then ns.say(...) else print("TSL:", ...) end
 end
 
+-- Every function here that changes policy refreshes the UI itself, rather than
+-- leaving it to whatever clicked. The opt-in goes through a StaticPopup, which
+-- returns immediately and resolves whenever the user answers -- so a refresh
+-- written next to the click runs BEFORE the answer and the panel still reads
+-- "off" while chat says it is on. Putting it on the state change instead covers
+-- the dialog, the slash commands and anything added later for free.
+local function refreshUI()
+    if ns.refresh then ns.refresh() end
+end
+
 -- ---------------------------------------------------------------- predicates
 
 function sharing.enabled()
@@ -93,6 +103,7 @@ function sharing.mute(sender)
     local s = settings()
     if not s or type(sender) ~= "string" or sender == "" then return false end
     s.muted[sender] = true
+    refreshUI()
     return true
 end
 
@@ -101,6 +112,7 @@ function sharing.unmute(sender)
     if not s then return false end
     if not s.muted[sender] then return false end
     s.muted[sender] = nil
+    refreshUI()
     return true
 end
 
@@ -166,6 +178,7 @@ function sharing.optIn()
         .. ", sending alerts is " .. (s.shareAlerts and "on" or "off")
         .. ", receiving alerts is " .. (s.recvAlerts and "on" or "off")
         .. ". Change them in /tsl, Settings."))
+    refreshUI()
     return true
 end
 
@@ -186,6 +199,7 @@ function sharing.optOut()
     if c > 0 then
         say(ns.color(ns.GREY, "the " .. c .. " claim(s) you already hold are kept and will age out normally - /tsl debug guild clear drops them now."))
     end
+    refreshUI()
     return true
 end
 
@@ -223,9 +237,10 @@ function sharing.toggle(key)
         -- Flipping a sub-setting is a reasonable moment to ask the question the
         -- master switch exists for, rather than silently storing a preference
         -- that cannot take effect.
-        sharing.promptOptIn(function() s[key] = not s[key] end)
+        sharing.promptOptIn(function() s[key] = not s[key]; refreshUI() end)
         return nil
     end
     s[key] = not s[key]
+    refreshUI()
     return s[key]
 end
