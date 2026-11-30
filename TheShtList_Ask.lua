@@ -379,6 +379,19 @@ function ask.debug(arg)
             end
         end
 
+    elseif what == "toast" then
+        -- Asks about the GUID that `/tsl debug alert faketoast` plus "Copy to my
+        -- list" leaves on a list. That pair is the only way to get a KNOWN player
+        -- onto a SECOND client's list without a third person standing still long
+        -- enough to be targeted -- which is exactly why Q/R stayed the one pair
+        -- never observed crossing clients while A/X was proven on day one.
+        --
+        -- Deliberately NOT the GUID fakeout/fakeround use. Those two count
+        -- injected replies against a fixed expectation, so their subject has to
+        -- stay unanswerable; if a guildmate could answer, "expect 2" would start
+        -- failing for a reason that is not a bug.
+        ask.start({ guid = "Player-9999-TOAST001", name = "[test] Bobbo Deadhammer", class = "ROGUE" })
+
     elseif what == "fakereply" then
         if not pending then
             say("no ask is open - use /tsl debug ask fakeround, which does both halves in one command.")
@@ -403,6 +416,6 @@ function ask.debug(arg)
         say(("ask: window %ss, jitter %.1f-%.1fs, cooldown %ds, answerAsks=%s, pending=%s")
             :format(WINDOW, JITTER_MIN, JITTER_MAX, ASK_COOLDOWN,
                     tostring(s and s.answerAsks), pending and (pending.name or "yes") or "none"))
-        say("/tsl debug ask [fakeask | fakeround | fakeout | fakereply | answerasks]")
+        say("/tsl debug ask [fakeask | fakeround | fakeout | fakereply | toast | answerasks]")
     end
 end
