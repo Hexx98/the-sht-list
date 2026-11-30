@@ -87,8 +87,9 @@ change its properties. Better to name it and give it rules.
 
 1. **`db.players` is written only by its owner.** No incoming message ever
    modifies My list. Not on merge, not on "trust this person", never.
-2. **No free text crosses the wire.** Tags only — the fixed 17-entry `TAGS`
-   vocabulary. `e.note` stays local, always.
+2. **No free text crosses the wire.** Tags only — the fixed `TAGS` vocabulary,
+   which is 16 entries, not 17 as this said before it was counted. `e.note`
+   stays local, always.
 3. **Every shared claim is attributed** to the character that sent it.
 4. **Only My list drives the group-join banner.**
 5. **Guild claims expire by default** — but see "Retention is the receiver's
@@ -159,9 +160,11 @@ SavedVariables. **Guild addon messages work.** What the measurements change:
 
 Byte budget re-checked against the real grammar rather than assumed: a GUID is
 exactly 20 characters here, the longest tag id is 8, all 16 tags with commas is
-115, a 12+12 name with its separator is 25. Worst-case alert = **203 of 255
-bytes**, so the headroom claim below holds — but with silent truncation as the
-failure mode, it needs a hard guard, not just headroom.
+115, a 12+12 name with its separator is 25. Worst-case alert, measured by
+encoding one rather than adding up estimates — all 16 tags, a 19-character name,
+`The Temple of Atal'Hakkar`, a 10-digit timestamp and the sentinel — is **198 of
+255 bytes, 57 spare**. The headroom claim below holds, but with silent truncation
+as the failure mode it needs a hard guard, not just headroom.
 
 **Still unproven:** nobody else was running the addon, so what is confirmed is a
 server round trip to ourselves, not that a guild mate receives it. The ~390ms
@@ -225,9 +228,9 @@ honest, and it means:
 So every message gets a **trailing sentinel** — one byte, `!` as the final
 character — and the receiver discards anything that does not end with it.
 Truncation then always fails closed instead of silently corrupting the last
-field. Worst-case alert is 203 bytes, so spending 1 of the 52 spare on this is
-free, and it covers a case that should be impossible but would be invisible if it
-ever happened.
+field. A worst-case alert is 198 bytes with the sentinel already counted, so it
+costs nothing, and it covers a case that should be impossible but would be
+invisible if it ever happened.
 
 That closes the pre-flight. The only question left is cross-client delivery,
 which needs a second character and is not required until Alerts (step 5).

@@ -1014,6 +1014,11 @@ SlashCmdList.THESHITLIST = function(msg)
         local run = TheShtListBackup.run or TheShtListBackup.lastRun
         if run and ns.showRate then ns.showRate(run)
         else say("no dungeon/raid run to rate yet (runs count once you've been grouped inside for 10+ minutes).") end
+    elseif cmd == "debug" then
+        -- developer only, and not in /tsl help on purpose. Nothing here sends
+        -- anything unless you type "ping" yourself.
+        if ns.comm and ns.comm.debug then ns.comm.debug(rest)
+        else say("comm module didn't load.") end
     elseif cmd == "" or cmd == "show" then
         if ns.toggleWindow then ns.toggleWindow() end
     else
