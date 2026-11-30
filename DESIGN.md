@@ -154,7 +154,7 @@ SavedVariables. **Guild addon messages work.** What the measurements change:
 | `CHAT_MSG_ADDON` fires with **9 args**, channel `"GUILD"`, latency ~340–434ms | Retail arg order holds |
 | Sender arrives as **`"Hexx Xx"`** — first name, the surname separator, surname. No `-Realm` | Identical to `displayName()`. But it is a NAME, not a GUID: see the caveat below |
 | **You receive your own messages** (`heardSelf` on every one) | Must drop own sends. Free delivery confirmation if wanted |
-| **Oversize is silently TRUNCATED at 255, not rejected.** 256, 300 and 500 bytes all returned success and arrived as exactly 255 | The client will not tell us. The sender must length-check before transmitting, and the receiver must reject a message whose field count is short |
+| **Oversize is silently TRUNCATED at 255, not rejected.** 256, 300 and 500 bytes all returned `Success` and arrived as exactly 255. Confirmed with result codes | The client will not tell us. Length-check before sending, and end every message with a sentinel so truncation fails closed — see below |
 | **Burst: 20 sent, 10 arrived** | The other 10 returned `AddonMessageThrottle`. The client reports every drop — see below |
 
 Byte budget re-checked against the real grammar rather than assumed: a GUID is
@@ -206,22 +206,45 @@ for a 17-character one, which is `InvalidMessage` in the enum above and clearly
 is not what it means. Do not map registration's return through this enum; just
 require `== 0`.
 
-**Still open (does not block step 2):** whether an oversize payload returns
-`InvalidMessage` or returns `Success` and truncates. v0.1.0 discarded the code for
-those sends. A length check before transmitting and a field-count check on
-receipt are required either way, so this only affects how loudly the sender can
-complain.
+### Oversize: the one case where the client DOES lie — measured 2026-11-30
+
+Re-ran the size sweep with result codes recorded. 16 through 255 bytes: `Success`,
+arrived intact. **256, 300 and 500 bytes: `Success` as well, and all three arrived
+as exactly 255 bytes, truncated.** So the client reports success for a message it
+mangled. This is the opposite of the throttle case, where it is scrupulously
+honest, and it means:
+
+1. **`Success` does not mean "intact".** The sender must length-check before
+   transmitting. There is no return code to lean on.
+2. **A truncated message can still parse.** This is the real hazard, and field
+   counting alone does not catch it. `A|1|<guid>|<name>|<tagids>|<where>|<runAt>`
+   losing its tail does not necessarily lose a whole field — a `runAt` of
+   `1764512345` chopped to `17645` is a perfectly plausible timestamp, and the
+   receiver would store a claim dated 1970 without noticing anything was wrong.
+
+So every message gets a **trailing sentinel** — one byte, `!` as the final
+character — and the receiver discards anything that does not end with it.
+Truncation then always fails closed instead of silently corrupting the last
+field. Worst-case alert is 203 bytes, so spending 1 of the 52 spare on this is
+free, and it covers a case that should be impossible but would be invisible if it
+ever happened.
+
+That closes the pre-flight. The only question left is cross-client delivery,
+which needs a second character and is not required until Alerts (step 5).
 
 Every message fits in a single 255-byte payload. No chunking, no serialisation
 library and no `ChatThrottleLib`. Pipe-delimited, version number second
 so the grammar can change later:
 
 ```
-A|1|<guid>|<name>|<tagids>|<where>|<runAt>     alert
-X|1|<guid>                                      retract my claim
-Q|1|<guid>|<nonce>                              ask the guild
-R|1|<guid>|<nonce>|<tagids>|<lastSeen>          reply to an ask
+A|1|<guid>|<name>|<tagids>|<where>|<runAt>!    alert
+X|1|<guid>!                                     retract my claim
+Q|1|<guid>|<nonce>!                             ask the guild
+R|1|<guid>|<nonce>|<tagids>|<lastSeen>!         reply to an ask
 ```
+
+The trailing `!` is the truncation sentinel described above, not decoration: a
+message that does not end in it was cut short and must be discarded unparsed.
 
 `<tagids>` is a comma-separated list of ids from `TAGS` (`ninja`, `goodheal`,
 …). Unknown ids are ignored by the receiver, so adding tags later is safe. A
