@@ -656,11 +656,20 @@ is exactly what the current 46-entry list is.
    this was tested, and it is better than the three-characters-in-a-dungeon plan
    it replaced.
 
-   **Still never seen crossing clients: `Q` and `R`.** Ask the guild has been
-   exercised by self-echo and by replies injected at the handler, and its
-   transport and storage are the same code the alert path just proved on real
-   traffic — but the Q/R exchange itself has not been observed between two
-   clients. The remaining risk is small and it is not zero.
+   **`Q` and `R` crossing clients: closed 2026-11-30.** For a while this was the
+   one pair proven only by self-echo and by replies injected at the handler. The
+   reason it lagged is structural rather than lazy: `resolveUnit` takes a target,
+   a mouseover or a name in your group and never a GUID off your own list, so an
+   ask needs a live third player standing still long enough for both clients to
+   target them. Tested both ways and both worked: once against a real stranger
+   both characters could target, and once through `/tsl debug ask toast`, which
+   aims an ask at the GUID that `/tsl debug alert faketoast` plus "Copy to my
+   list" leaves on the second client — the only way to put a *known* player onto
+   another list with nobody else involved. Deliberately not the GUID
+   `fakeout`/`fakeround` use, since those count injected replies against a fixed
+   expectation and their subject has to stay unanswerable.
+
+   Every message kind in the grammar has now been seen crossing two clients.
 6. ~~Disputed-claim detection.~~ **Done 2026-11-30.** Verified in game with a
    seeded mutual pair: 6 players / 7 claims / 2 disputed, both marked in the
    Guild tab with the other five unmarked, the tooltip naming who flagged back,
@@ -713,5 +722,11 @@ from a single `lastRun`, the ghost guard, brief runs, the window, and
 battlegrounds), with five mutations run to prove the tests can fail. The port
 found the strongest-run-not-latest bug before the game did.
 
-Still not closed: `Q`/`R` (Ask the guild) has never been observed crossing
-clients — only the `A`/`X` alert pair has. Five minutes with two characters.
+The last open item from the build order, `Q`/`R` crossing clients, was closed
+the same day — see step 4. Nothing in the wire grammar is now unproven between
+two real clients.
+
+Remaining before a combined 1.2.0 goes to CurseForge: the open-world and run-
+history work has not been tested in game yet, the TOC is still `1.2.0-dev1`, and
+the CurseForge project description still describes three sort modes rather than
+five.
