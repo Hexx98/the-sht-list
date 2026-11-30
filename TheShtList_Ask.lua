@@ -36,6 +36,7 @@ ns.ask = ask
 
 local pending      -- at most one ask at a time; nil when the window is closed
 local lastAskAt = 0
+local toldAbout = {}  -- guid -> whether we've explained a silent non-answer this session
 
 local function say(...)
     if ns.say then ns.say(...) else print("TSL:", ...) end
@@ -102,11 +103,24 @@ local function onAsk(fields, sender, fromSelf)
     if not e or not (ns.isActive and ns.isActive(e)) then return end
 
     local ids, n = tagIds(e)
-    -- Listed but untagged: stay silent. An attributed claim with no content
-    -- cannot inform, and in a list with this name "Hexx has them listed" reads
-    -- as an accusation whether or not the rating was a good one. Thumbs and the
-    -- note cannot substitute -- the grammar carries neither, by design.
-    if n == 0 then return end
+    -- Listed but untagged: stay silent on the wire. An attributed claim with no
+    -- content cannot inform, and in a list with this name "Hexx has them listed"
+    -- reads as an accusation whether or not the rating was a good one. Thumbs and
+    -- the note cannot substitute -- the grammar carries neither, by design.
+    --
+    -- But tell OURSELVES, because the first person to hit this rule was confused
+    -- by it and the person who can fix it is the one who sees this. It leaks
+    -- nothing: the asker still gets silence, indistinguishable from nobody
+    -- having them. Once per player per session, so it cannot become noise.
+    if n == 0 then
+        toldAbout[guid] = toldAbout[guid] or 0
+        if toldAbout[guid] == 0 then
+            toldAbout[guid] = 1
+            say(grey(("someone asked the guild about %s, who you have listed but haven't tagged - so nothing was sent. Add a tag and they'd hear about it.")
+                :format(ns.displayName(e))))
+        end
+        return
+    end
 
     local delay = JITTER_MIN + math.random() * (JITTER_MAX - JITTER_MIN)
     if C_Timer and C_Timer.After then
@@ -135,8 +149,17 @@ local function render()
             { tags = r.tags, lastSeen = r.lastSeen, src = "ask" })
     end
 
+    -- Your own rating goes FIRST and says plainly that it is yours and local.
+    -- It used to print last, directly under "nobody answered", where a line
+    -- reading "yours: Ninja looter" was easily taken for a guild answer -- at
+    -- exactly the moment someone is trying to work out whether sharing works.
+    local mine = ns.players and ns.players[p.guid]
+    if mine and ns.isActive and ns.isActive(mine) then
+        say(grey("your own rating of " .. who .. " (not from anyone else): ") .. ns.describe(mine))
+    end
+
     if n == 0 then
-        say("nobody answered about " .. (ns.color(ns.YELLOW, who)) .. ".")
+        say("nobody in the guild answered about " .. (ns.color(ns.YELLOW, who)) .. ".")
         -- Carefully not "nobody has them". Silence means nobody online had them
         -- listed, or nobody who does answers asks, and the difference is
         -- invisible from here. Reporting it as a clean record would be a lie the
@@ -152,12 +175,6 @@ local function render()
             say(line)
         end
         say(grey("  kept in your Guild tab for up to " .. ns.guild.ttlLabel() .. ". Advisory - it isn't your list."))
-    end
-
-    -- Your own rating is shown from your own list, locally. It never travelled.
-    local mine = ns.players and ns.players[p.guid]
-    if mine and ns.isActive and ns.isActive(mine) then
-        say(grey("  yours: ") .. ns.describe(mine))
     end
 end
 

@@ -575,7 +575,12 @@ local function populateRatingMenu(sub, snap, noVotes)
                 sub:CreateButton(color(RED, "Tell the guild (" .. ns.alert.remaining() .. " left today)"),
                     function() ns.alert.send(snap) end)
             else
-                sub:CreateTitle(color(GREY, "Can't tell the guild: " .. tostring(why)))
+                -- Names the feature. Sitting unqualified under "Ask the guild",
+                -- this read as though it blocked asking too -- which it never
+                -- does: asks are deliberately not gated by proof of contact.
+                sub:CreateTitle(color(GREY, "Can't send an alert about them:"))
+                sub:CreateTitle(color(GREY, "  " .. tostring(why)))
+                sub:CreateTitle(color(GREY, "  (asking the guild still works)"))
             end
         end
     end
