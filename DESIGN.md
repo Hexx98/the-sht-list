@@ -426,11 +426,16 @@ is exactly what the current 46-entry list is.
    findings that change the protocol: no legacy globals, a status-code return from
    both registration and every send, and a ~10-message burst allowance that the
    client reports hitting rather than dropping silently.
-2. Transport, wire grammar, prefix registration, plus `/tsl debug comm`.
-   Now also needs: `RegisterAddonMessagePrefix` compared `== 0`, a return-code
-   check on every send with one retry on a throttle result, and a hard length
-   check before transmitting, since oversize is truncated rather than refused.
-   No send queue — see the correction in the Transport section.
+2. ~~Transport, wire grammar, prefix registration, plus `/tsl debug comm`.~~
+   **Done 2026-11-30 — `TheShtList_Comm.lua`.** Verified in game: 45 local
+   assertions pass (`/tsl debug comm selftest`), and `ping` completed a real
+   round trip — encode, send, `Success`, server echo, decode, handler dispatch.
+   Registration compared `== 0`; every send's result checked with `onDone`;
+   retry once on throttle codes only, never on `AddOnMessageLockdown`; trailing
+   sentinel and a hard length check against the silent-truncation behaviour; a
+   20-sends-a-minute circuit breaker in case a future bug loops. No send queue.
+   **It has no automatic senders at all** — the only send path is the debug
+   ping, so nothing can broadcast before the opt-in lands in step 7.
 3. `db.guild` storage, TTL expiry on login, and the Guild tab.
 4. **Ask the guild.** The smaller feature, and it proves transport and storage
    with no broadcast risk.
