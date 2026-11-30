@@ -495,7 +495,12 @@ is exactly what the current 46-entry list is.
    Still unproven: a real guildmate answering. Only self-echo and injected
    replies have been exercised.
 5. **Alerts** — proof of contact, the cap, the toast, copy-to-my-list.
-6. Disputed-claim detection.
+6. ~~Disputed-claim detection.~~ **Done 2026-11-30.** Verified in game with a
+   seeded mutual pair: 6 players / 7 claims / 2 disputed, both marked in the
+   Guild tab with the other five unmarked, the tooltip naming who flagged back,
+   and the dispute count unchanged through expiry — so the index is built from
+   the live set rather than a stale one. The poisoning vector above is recorded,
+   not solved.
 7. Settings UI and the opt-in flow.
 
 Shipping 1–4 alone would already be a useful release, and it stays reversible in
