@@ -442,7 +442,7 @@ function alert.debug(arg)
         else
             say("  no run recorded on this character - proof of contact will refuse everything")
         end
-        say("/tsl debug alert [status | proof | faketoast | fakealert | cap]")
+        say("/tsl debug alert [status | proof | fakerun <name> | faketoast | fakealert | cap]")
 
     elseif what == "proof" then
         -- Checks proof of contact against everyone in the current/last run, so
@@ -471,6 +471,67 @@ function alert.debug(arg)
         onAlert({ "Player-9999-ALERT001", "[test] Grimwald Oakfist", "ninja,nolisten",
                   "Blackrock Depths", tostring(time() - 600) }, "[test] Mirela Sunweaver", false)
         say(grey("  if nothing appeared, check recvAlerts and the opt-in: /tsl debug alert status"))
+
+    elseif what == "fakerun" then
+        -- FORGES PROOF OF CONTACT, so it refuses to run outside a -dev build.
+        --
+        -- Proof of contact was never a security control: it is enforced on the
+        -- sending client, and the design says plainly that it binds everyone
+        -- running this addon and nobody who edits it. But its worth comes from
+        -- being EXPENSIVE to fake -- faking a shared instance costs a dungeon
+        -- run, which is most of why the rule means anything. A shipped command
+        -- that forges it for free lowers that from "can edit Lua" to "can type",
+        -- and contradicts the reasoning the feature rests on.
+        local ver
+        if C_AddOns and C_AddOns.GetAddOnMetadata then
+            ver = C_AddOns.GetAddOnMetadata(ADDON, "Version")
+        elseif GetAddOnMetadata then
+            ver = GetAddOnMetadata(ADDON, "Version")
+        end
+        if not (type(ver) == "string" and ver:find("-dev", 1, true)) then
+            say(ns.color(ns.RED, "fakerun is dev-only.") .. " This build is " .. tostring(ver)
+                .. "; it forges proof of contact, so it refuses to run in a release.")
+            return
+        end
+
+        local guid, who
+        if rest ~= "" then
+            local want = rest:lower()
+            for g, entry in pairs(ns.players or {}) do
+                if ns.isActive(entry) then
+                    local full = ns.displayName(entry):lower()
+                    if full == want or (entry.name or ""):lower() == want then
+                        guid, who = g, ns.displayName(entry)
+                        break
+                    end
+                end
+            end
+            if not guid then
+                say("nobody on your list called '" .. rest .. "'. Use the full name as /tsl list shows it.")
+                return
+            end
+        elseif UnitExists("target") and UnitIsPlayer("target") and UnitGUID("target") ~= UnitGUID("player") then
+            guid = UnitGUID("target")
+            local n, s = UnitName("target")
+            who = (s and s ~= "") and (n .. " " .. s) or n
+        else
+            say("/tsl debug alert fakerun <name on your list>, or target a player first.")
+            return
+        end
+
+        -- lastRun, not run, so this cannot interfere with a live dungeon. The
+        -- place name is deliberately obvious: `where` travels on the wire, so a
+        -- receiver can see the claimed run was fabricated for a test.
+        local now = time()
+        TheShtListBackup.lastRun = {
+            id = now .. ":FAKERUN", key = "FAKERUN", where = "[test] Fabricated Depths",
+            start = now - 300, ended = now - 60, votes = {},
+            members = { [guid] = { guid = guid, name = who, since = now - 300, last = now - 60 } },
+        }
+        say(("fabricated a run with %s, started 5 minutes ago."):format(tostring(who)))
+        local can, why = alert.eligible(guid)
+        say(can and ns.color(ns.GREEN, "  proof of contact now passes - Tell the guild should be available")
+                or ("  still can't alert: " .. tostring(why)))
 
     elseif what == "cap" then
         if rest == "reset" then
