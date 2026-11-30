@@ -447,8 +447,19 @@ is exactly what the current 46-entry list is.
    `db.players` and reads it only inside `integrity()`. `at` is stamped by the
    receiver, so a sender cannot backdate the age shown. No promotion path yet,
    so there is still no route from `db.guild` into `db.players` at all.
-4. **Ask the guild.** The smaller feature, and it proves transport and storage
-   with no broadcast risk.
+4. ~~**Ask the guild.** The smaller feature, and it proves transport and storage
+   with no broadcast risk.~~ **Done 2026-11-30 — `TheShtList_Ask.lua`.** Verified
+   in game: 2 of 5 injected replies accepted (the duplicate sender, the stale
+   nonce and the unknown-tag-ids one each dropped by their own check), the window
+   rendered both answers with ages, and they landed in `db.guild` with
+   `src = "ask"` so the Guild tab reads "answered:" rather than "flagged".
+   `answerAsks` defaults off. Two gaps this document left open were decided here:
+   a **5-second window** with replies jittered 0.4–2.0s, and **a guildmate with
+   the player listed but no tags stays silent** — an attributed claim that
+   carries no content reads as an accusation in a list with this name, and that
+   is the call most worth revisiting if asks come back emptier than expected.
+   Still unproven: a real guildmate answering. Only self-echo and injected
+   replies have been exercised.
 5. **Alerts** — proof of contact, the cap, the toast, copy-to-my-list.
 6. Disputed-claim detection.
 7. Settings UI and the opt-in flow.
