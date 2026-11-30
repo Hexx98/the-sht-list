@@ -289,6 +289,22 @@ end
 -- consulting your own list over the wire would be absurd. So the two halves are
 -- tested by injecting messages at the handler, exactly as the comm layer would
 -- deliver them, with a sender that is not us.
+-- Five replies, of which exactly two must survive. The three rejects each
+-- target a different filter, so the accepted count says WHICH one broke: 3 means
+-- the duplicate-sender check failed, 4 the nonce check, 5 the tag validation.
+local function injectReplies()
+    if not pending then return end
+    local g, n = pending.guid, pending.nonce
+    onReply({ g, n, "ninja,quitter", tostring(time() - 3 * 86400) },  "[test] Jaxyl Nightreaver", false)
+    onReply({ g, n, "goodheal,fun",  tostring(time() - 70 * 86400) }, "[test] Mirela Sunweaver", false)
+    onReply({ g, n, "ninja",         tostring(time()) },              "[test] Jaxyl Nightreaver", false) -- duplicate sender
+    onReply({ g, "wrongnonce", "afk", "0" },                          "[test] Wrong Nonce", false)       -- stale/foreign nonce
+    onReply({ g, n, "notarealtag", "0" },                             "[test] No Valid Tags", false)     -- nothing usable
+    local c = 0
+    for _ in pairs(pending.replies) do c = c + 1 end
+    say(("injected 5 replies, %d accepted (expect 2 - duplicate, wrong nonce and unknown-tags are dropped)."):format(c))
+end
+
 function ask.debug(arg)
     local what = (arg or ""):lower():match("^(%S*)") or ""
 
@@ -318,20 +334,26 @@ function ask.debug(arg)
         -- the guild; nobody will answer it, which is the point.
         ask.start({ guid = "Player-9999-ASKTEST", name = "Asktest Dummy", class = "WARLOCK" })
 
+    elseif what == "fakeround" then
+        -- The whole round trip in ONE command. The 5s window is correct for the
+        -- real feature, where replies arrive from other clients on their own, but
+        -- it cannot be hit by typing a second slash command -- and a test that
+        -- depends on how fast you type is a flaky test, which when it passes
+        -- tells you nothing.
+        if ask.start({ guid = "Player-9999-ASKTEST", name = "Asktest Dummy", class = "WARLOCK" }) then
+            if C_Timer and C_Timer.After then
+                C_Timer.After(1.0, injectReplies)
+            else
+                injectReplies()
+            end
+        end
+
     elseif what == "fakereply" then
         if not pending then
-            say("no ask is open - run /tsl debug ask fakeout (or /tsl ask with a target) first, then this within " .. WINDOW .. "s.")
+            say("no ask is open - use /tsl debug ask fakeround, which does both halves in one command.")
             return
         end
-        local g, n = pending.guid, pending.nonce
-        onReply({ g, n, "ninja,quitter", tostring(time() - 3 * 86400) }, "[test] Jaxyl Nightreaver", false)
-        onReply({ g, n, "goodheal,fun", tostring(time() - 70 * 86400) }, "[test] Mirela Sunweaver", false)
-        onReply({ g, n, "ninja", tostring(time()) }, "[test] Jaxyl Nightreaver", false)  -- dupe, must be ignored
-        onReply({ g, "wrongnonce", "afk", "0" }, "[test] Wrong Nonce", false)            -- must be ignored
-        onReply({ g, n, "notarealtag", "0" }, "[test] No Valid Tags", false)             -- must be ignored
-        local c = 0
-        for _ in pairs(pending.replies) do c = c + 1 end
-        say(("injected 5 replies, %d accepted (expect 2: the duplicate, the wrong nonce and the all-unknown-tags one are dropped)."):format(c))
+        injectReplies()
 
     elseif what == "answerasks" then
         local s = ns.db and ns.db.settings
@@ -344,6 +366,6 @@ function ask.debug(arg)
         say(("ask: window %ss, jitter %.1f-%.1fs, cooldown %ds, answerAsks=%s, pending=%s")
             :format(WINDOW, JITTER_MIN, JITTER_MAX, ASK_COOLDOWN,
                     tostring(s and s.answerAsks), pending and (pending.name or "yes") or "none"))
-        say("/tsl debug ask [fakeask | fakeout | fakereply | answerasks]")
+        say("/tsl debug ask [fakeask | fakeround | fakeout | fakereply | answerasks]")
     end
 end
