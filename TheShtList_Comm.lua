@@ -501,13 +501,29 @@ function comm.debug(arg)
         end, { bypassOptIn = true })
         if ok then say("ping " .. nonce .. " handed to the client")
         else say("ping refused: " .. tostring(why)) end
+    elseif what == "gated" then
+        -- Tests the consent choke point itself, which nothing else reaches.
+        -- ask.start checks the opt-in and shows the dialog BEFORE it ever calls
+        -- send, so going through the features only ever exercises their own
+        -- guard. This calls send the way a feature does -- no bypassOptIn -- so
+        -- the refusal inside comm.send is the only thing that can stop it.
+        local nonce = tostring(math.random(100000, 999999))
+        local on = ns.sharing and ns.sharing.enabled()
+        say(("guild sharing is %s - a feature-grade send should %s")
+            :format(on and "ON" or "OFF", on and "go out" or "be REFUSED"))
+        local ok, why = comm.send("P", { nonce }, function(sent, code)
+            say("  result: " .. (sent and "sent" or "not sent") .. " " .. tostring(code and codeName(code) or ""))
+        end)
+        if ok then say(ns.color(on and ns.GREEN or ns.RED, "  accepted by comm.send" .. (on and "" or " -- THE GATE FAILED")))
+        else say(ns.color(on and ns.RED or ns.GREEN, "  refused: " .. tostring(why))) end
+
     elseif what == "oversize" then
         -- Proves the guard, not the client. The client would take this and truncate.
         local body, err = encode("X", { string.rep("x", MAX_BYTES) })
         if body then say("|cffff5555BUG: oversize was encoded (" .. #body .. " bytes)|r")
         else say("oversize correctly refused: " .. tostring(err)) end
     else
-        say("/tsl debug comm [ping | selftest | log | oversize]")
+        say("/tsl debug comm [ping | gated | selftest | log | oversize]")
     end
 end
 
