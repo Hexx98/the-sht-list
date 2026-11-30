@@ -363,13 +363,33 @@ The tolerance covers ordinary skew, so it earns its keep instead.
 Ask replies carry neither `where` nor `runAt` and so can never be disputed,
 which is right: nobody was answering about a run.
 
-### Dispute poisoning — open question
+### Dispute poisoning — raised, then mostly talked down
 
-Marking a pair disputed is **exploitable by the party who deserved the flag**. A
-genuine ninja looter, flagged by their victim, can flag the victim back over the
-same run and buy themselves a "disputed" label that makes a true claim look like
-a squabble. Proof of contact does not help, because the ninja really was in that
-run. `ALERT_CAP` limits volume, not this.
+Marking a pair disputed is in principle **exploitable by the party who deserved
+the flag**. A genuine ninja looter, flagged by their victim, can flag the victim
+back over the same run and buy a "disputed" label that makes a true claim look
+like a squabble. Proof of contact does not help, because the ninja really was in
+that run, and `ALERT_CAP` limits volume rather than this.
+
+**But count what it costs them.** To produce a poisoned dispute on anyone's
+client the ninja must be in your guild (this is guild-channel only, with no
+federation), have been in the same instance within two hours, be running this
+addon, have opted in with `shareAlerts` on, and be willing to put their own name
+on a false claim in front of their own guild — about a run whose other members
+can contradict them.
+
+What they gain for that is **plausible deniability, not erasure**: both claims
+stay fully visible, both named, both with their tags. The trade is poor, and
+"this addon will not adjudicate it" is the right answer precisely because two
+named guildmates contradicting each other is a social problem with social
+consequences. The design already says it assumes a social group with shared
+reputation stakes, and this is that assumption doing its job.
+
+**The guild-only scope is carrying most of the weight.** The identical mechanism
+on a cross-realm or public channel would be genuinely exploitable, because the
+attacker would be anonymous and unaccountable. That is worth remembering if
+federation is ever reconsidered — "no cross-guild federation" is not only a
+scope decision, it is load-bearing for this.
 
 The mitigation already in place is that **both claims stay fully visible**, with
 their tags and both names. Marking a pair disputed and then hiding what was said
