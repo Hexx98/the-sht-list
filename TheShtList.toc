@@ -10,6 +10,7 @@
 
 TheShtList.lua
 TheShtList_Comm.lua
+TheShtList_Guild.lua
 TheShtList_Window.lua
 TheShtList_Rate.lua
 TheShtList_LFG.lua

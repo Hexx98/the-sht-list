@@ -88,7 +88,13 @@ end
 -- so survive the beta bug that stops saved variables loading (see TheShtList_Macro.lua).
 -- Off by default: it's an emergency option, offered by the "didn't load" popup, rather
 -- than something that quietly fills everyone's macro list.
-local DEFAULTS = { banner = true, sound = true, announceGood = true, macroBackup = false }
+-- guildTTL: days a guild claim is held before it is dropped on login, as presets
+-- (see TheShtList_Guild.lua). 0 means never. Six months rather than six weeks
+-- because this is a big game and you may not cross paths with someone for
+-- months -- a list that forgets faster than you re-encounter people is empty
+-- exactly when it is needed. The sharing settings themselves are step 7; this
+-- one is here because step 3's expiry needs it.
+local DEFAULTS = { banner = true, sound = true, announceGood = true, macroBackup = false, guildTTL = 180 }
 
 local function initDB()
     TheShtListDB = TheShtListDB or {}
@@ -1016,9 +1022,16 @@ SlashCmdList.THESHITLIST = function(msg)
         else say("no dungeon/raid run to rate yet (runs count once you've been grouped inside for 10+ minutes).") end
     elseif cmd == "debug" then
         -- developer only, and not in /tsl help on purpose. Nothing here sends
-        -- anything unless you type "ping" yourself.
-        if ns.comm and ns.comm.debug then ns.comm.debug(rest)
-        else say("comm module didn't load.") end
+        -- anything unless you type "comm ping" yourself.
+        local which, more = strtrim(rest or ""):match("^(%S*)%s*(.-)$")
+        which = (which or ""):lower()
+        if which == "comm" then
+            if ns.comm and ns.comm.debug then ns.comm.debug(more) else say("comm module didn't load.") end
+        elseif which == "guild" then
+            if ns.guild and ns.guild.debug then ns.guild.debug(more) else say("guild module didn't load.") end
+        else
+            say("/tsl debug comm | guild")
+        end
     elseif cmd == "" or cmd == "show" then
         if ns.toggleWindow then ns.toggleWindow() end
     else

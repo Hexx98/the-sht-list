@@ -12,6 +12,7 @@ local offset = 0
 local filter = nil       -- nil = all, or "bad" / "good" / "mixed" / "note"
 local search = ""
 local sortMode = "name"  -- "name" / "seen" / "rated" / "worst" / "best"
+local view = "mine"      -- "mine" = db.players, "guild" = db.guild. Never both.
 local results = {}
 
 -- "worst" comes before "best" in the cycle: this is a list of people you'd rather not
@@ -80,6 +81,32 @@ local function collect()
     end)
 end
 
+-- Guild view collects one row per CLAIM, not per player. Attribution is part of
+-- a claim, and the design explicitly refuses to show "4 guildies flagged him" as
+-- an aggregate score -- so two claims about one player are two rows, each with a
+-- name on it. ns.guild.allClaims() already returns them newest first, which is
+-- the only ordering this view offers; the Mine sort modes do not apply.
+local function matchesClaim(c)
+    if search == "" then return true end
+    local hay = { c.entry.name or "", c.sender or "", c.claim.where or "" }
+    for id in pairs(c.claim.tags or {}) do
+        local t = ns.TAG_BY_ID[id]
+        if t then hay[#hay + 1] = t.text end
+    end
+    for _, h in ipairs(hay) do
+        if h:lower():find(search, 1, true) then return true end
+    end
+    return false
+end
+
+local function collectGuild()
+    wipe(results)
+    if not (ns.guild and ns.guild.allClaims) then return end
+    for _, c in ipairs(ns.guild.allClaims()) do
+        if matchesClaim(c) then results[#results + 1] = c end
+    end
+end
+
 local function seenText(e)
     if not e.lastSeen then return ns.color(ns.GREY, "never grouped") end
     return ns.color(ns.GREY, "grouped " .. (e.timesSeen or 1) .. "x, last " .. date("%b %d", e.lastSeen)
@@ -117,6 +144,14 @@ local update -- forward
 local function openRowMenu(row)
     local item = row.item
     if not item then return end
+    -- A guild claim is somebody else's opinion, and the only route from here into
+    -- My list is the explicit promotion click, which is not built yet. Until it
+    -- is, say so rather than opening a rating menu that would look like editing
+    -- their claim.
+    if view == "guild" then
+        ns.say("that's " .. tostring(item.sender) .. "'s claim, not yours - copying guild claims into your own list isn't built yet.")
+        return
+    end
     local e = item.e
     local snap = { guid = item.guid, name = e.name, realm = e.realm, class = e.class }
     if MenuUtil and MenuUtil.CreateContextMenu then
@@ -129,9 +164,38 @@ local function openRowMenu(row)
     end
 end
 
+-- Everything a guild claim shows is attributed and dated, and says plainly that
+-- it is advisory. A claim must never read like a verdict from your own list.
+local function showClaimTooltip(row)
+    local item = row.item
+    if not item then return end
+    local e, claim = item.entry, item.claim
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(ns.classColored(e, e.name or "?"))
+    GameTooltip:AddLine("Guild claim - advisory only, not your list", 1, 0.82, 0)
+    GameTooltip:AddLine(" ")
+
+    -- Every claim about this player, not just the row's, since that is the
+    -- context you actually want when deciding.
+    local entry = ns.guild.get(item.guid)
+    for sender, c in pairs(entry and entry.claims or {}) do
+        local stale = ns.guild.isStale(c)
+        local shade = stale and 0.55 or 1
+        GameTooltip:AddLine(sender .. "  -  " .. ns.guild.ago(c.at), shade, shade, shade * 0.9)
+        local txt = stripColors(ns.guild.claimText(c))
+        if txt ~= "" then GameTooltip:AddLine("   " .. txt, shade, shade * 0.85, shade * 0.6, true) end
+        if c.where then GameTooltip:AddLine("   in " .. c.where, 0.55, 0.55, 0.55) end
+    end
+
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Held for up to " .. ns.guild.ttlLabel() .. ", then dropped", 0.6, 0.6, 0.6)
+    GameTooltip:Show()
+end
+
 local function showRowTooltip(row)
     local item = row.item
     if not item then return end
+    if view == "guild" then return showClaimTooltip(row) end
     local e = item.e
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(ns.classColored(e, ns.displayName(e)))
@@ -208,6 +272,24 @@ local function build()
     close:SetPoint("TOPRIGHT", -8, -8)
     close:SetScript("OnClick", function() win:Hide() end)
 
+    -- Mine / Guild tabs, on the title line so the filter row, search box and rows
+    -- below keep the positions they already have. Two lists that are never
+    -- conflated deserve two visibly separate views, not a mixed list with
+    -- different colours.
+    local tabGuild = plainButton(win, "Guild", 64)
+    tabGuild:SetPoint("TOPRIGHT", -38, -14)
+    local tabMine = plainButton(win, "Mine", 64)
+    tabMine:SetPoint("RIGHT", tabGuild, "LEFT", -4, 0)
+    tabMine.value, tabGuild.value = "mine", "guild"
+    win.tabButtons = { tabMine, tabGuild }
+    for _, b in ipairs(win.tabButtons) do
+        b:SetScript("OnClick", function()
+            view = b.value
+            offset = 0
+            update()
+        end)
+    end
+
     -- filter buttons
     local filters = { { nil, "All" }, { "bad", "Bad" }, { "good", "Good" }, { "mixed", "Mixed" }, { "note", "Notes only" } }
     win.filterButtons = {}
@@ -248,6 +330,7 @@ local function build()
     end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    win.search, win.searchHint = box, hint
 
     -- rows
     for i = 1, ROWS do
@@ -304,21 +387,56 @@ end
 
 function update()
     if not win then return end
-    collect()
+    local guildView = (view == "guild") and ns.guild ~= nil
+    if guildView then collectGuild() else collect() end
     local maxOffset = math.max(0, #results - ROWS)
     offset = math.max(0, math.min(offset, maxOffset))
 
     local total = 0
     for _, e in pairs(ns.players or {}) do if ns.isActive(e) then total = total + 1 end end
-    win.count:SetText(total .. " player" .. (total == 1 and "" or "s"))
 
-    for _, b in ipairs(win.filterButtons) do b:SetSelected(b.value == filter) end
+    if guildView then
+        local p, c = ns.guild.count()
+        win.count:SetText(c .. " claim" .. (c == 1 and "" or "s") .. " on " .. p .. " player" .. (p == 1 and "" or "s")
+            .. ns.color(ns.GREY, "  -  held up to " .. ns.guild.ttlLabel()))
+    else
+        win.count:SetText(total .. " player" .. (total == 1 and "" or "s"))
+    end
+
+    for _, b in ipairs(win.tabButtons) do b:SetSelected(b.value == view) end
+
+    -- The verdict filters and the sort modes are properties of My list. A guild
+    -- claim has no verdict and no tally, so showing those controls here would
+    -- imply the two lists are the same kind of thing.
+    for _, b in ipairs(win.filterButtons) do
+        b:SetShown(not guildView)
+        b:SetSelected(b.value == filter)
+    end
+    win.sortButton:SetShown(not guildView)
     win.sortButton.text:SetText(SORT_LABEL[sortMode])
+    if win.searchHint then
+        win.searchHint:SetText(guildView and "Search players, who flagged them, tags, places..."
+                                          or "Search names, tags, notes, places...")
+    end
 
     for i, row in ipairs(rows) do
         local item = results[offset + i]
         row.item = item
-        if item then
+        if item and guildView then
+            local e, claim = item.entry, item.claim
+            local stale = ns.guild.isStale(claim)
+            row.name:SetText(ns.classColored(e, e.name or "?"))
+            -- The age is the honest part. A six-month-old grudge is allowed to be
+            -- remembered; it is not allowed to read as fresh news.
+            row.seen:SetText(ns.color(stale and ns.GREY or ns.YELLOW, ns.guild.ago(claim.at)))
+            local tags = ns.guild.claimText(claim)
+            if tags == "" then tags = ns.color(ns.GREY, "(no tags)") end
+            local detail = ns.color(ns.GREY, item.sender .. ": ") .. tags
+                .. (claim.where and ns.color(ns.GREY, "  -  " .. claim.where) or "")
+            -- Older claims are de-emphasised rather than hidden.
+            row.detail:SetText(stale and ns.color(ns.GREY, stripColors(detail)) or detail)
+            row:Show()
+        elseif item then
             local e = item.e
             local v = ns.verdict(e)
             row.name:SetText(ns.classColored(e, ns.displayName(e)) .. "  " .. ns.color(ns.VERDICT_COLOR[v], "(" .. v .. ")"))
@@ -333,7 +451,18 @@ function update()
 
     local failed, marked = ns.loadFailed()
     if #results == 0 then
-        if failed then
+        if guildView then
+            local _, held = ns.guild.count()
+            if held > 0 then
+                win.empty:SetText("No guild claims match that search.")
+            else
+                win.empty:SetText("Nothing has been shared with you.\n\n"
+                    .. "Guild sharing isn't finished yet, so nothing arrives here on its own.\n"
+                    .. "Claims other people send would show up here - attributed, dated, and "
+                    .. "separate from your own list, which they never touch.")
+            end
+            win.empty:Show()
+        elseif failed then
             win.empty:SetText("|cffff5555Your saved list (" .. (marked or "?") .. " players) didn't load this session.|r\n\n"
                 .. "This is a known WoW Forever beta bug, not the addon. Rating is paused.\n"
                 .. "Type /tsl help for how to get your list back.")

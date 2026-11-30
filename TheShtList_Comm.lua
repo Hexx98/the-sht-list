@@ -457,16 +457,9 @@ local function status()
     say("  handlers registered: " .. n .. " (none expected until step 4)")
 end
 
-function comm.debug(rest)
-    local sub, arg = strtrim(rest or ""):match("^(%S*)%s*(.-)$")
-    sub = (sub or ""):lower()
-
-    if sub ~= "comm" then
-        say("/tsl debug comm [ping | selftest | log | oversize]")
-        return
-    end
-
-    local what = (arg or ""):lower():match("^(%S*)")
+-- Called with everything after "/tsl debug comm".
+function comm.debug(arg)
+    local what = strtrim(arg or ""):lower():match("^(%S*)") or ""
     if what == "" then
         status()
     elseif what == "selftest" then
