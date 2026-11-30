@@ -117,7 +117,17 @@ end
 
 -- addClaim(guid, subject, sender, claim)
 --   subject = { name = "<wire name string>", class = "ROGUE" }
---   claim   = { tags = {id=true,...}, where = "Deadmines", runAt = <epoch> }
+--   claim   = { tags = {id=true,...}, where = "Deadmines", runAt = <epoch>,
+--               lastSeen = <epoch>, src = "alert" | "ask" }
+--
+-- `src` exists because the two features mean different things and must not read
+-- the same. An alert is someone pushing a judgment at you unasked; a reply to an
+-- ask is someone answering a question you chose to put. "Jaxyl flagged him" and
+-- "Jaxyl answered: ninja looter" are different claims about the world, and
+-- flattening them would overstate the first or understate the second.
+-- `lastSeen` only arrives on an ask reply, where it is the context that makes
+-- the answer worth anything: a tag from someone who grouped with them last week
+-- is not a tag from someone who grouped with them two years ago.
 --
 -- `at` is set here, by the receiver, from the receiver's clock. It is never taken
 -- from the wire: the age shown to the user is "how long I have held this", which
@@ -151,11 +161,14 @@ function guild.addClaim(guid, subject, sender, claim)
         end
     end
 
+    local c = type(claim) == "table" and claim or {}
     e.claims[sender] = {
-        tags  = tags,
-        where = type(claim) == "table" and type(claim.where) == "string" and claim.where ~= "" and claim.where or nil,
-        runAt = type(claim) == "table" and type(claim.runAt) == "number" and claim.runAt or nil,
-        at    = time(),
+        tags     = tags,
+        where    = type(c.where) == "string" and c.where ~= "" and c.where or nil,
+        runAt    = type(c.runAt) == "number" and c.runAt or nil,
+        lastSeen = type(c.lastSeen) == "number" and c.lastSeen > 0 and c.lastSeen or nil,
+        src      = (c.src == "ask" or c.src == "alert") and c.src or nil,
+        at       = time(),
     }
     return true
 end

@@ -94,7 +94,14 @@ end
 -- months -- a list that forgets faster than you re-encounter people is empty
 -- exactly when it is needed. The sharing settings themselves are step 7; this
 -- one is here because step 3's expiry needs it.
-local DEFAULTS = { banner = true, sound = true, announceGood = true, macroBackup = false, guildTTL = 180 }
+--
+-- answerAsks: reply when a guildmate asks the guild about someone on your list.
+-- OFF by default. Asking is a per-use action you click, so it needs no standing
+-- permission, but ANSWERING is automatic and happens while you are doing
+-- something else -- and a reply tells the asker you have that player rated. That
+-- is a standing disclosure, so it waits to be switched on.
+local DEFAULTS = { banner = true, sound = true, announceGood = true, macroBackup = false,
+                   guildTTL = 180, answerAsks = false }
 
 local function initDB()
     TheShtListDB = TheShtListDB or {}
@@ -552,6 +559,12 @@ local function populateRatingMenu(sub, snap, noVotes)
     addGroup("Good", false)
     sub:CreateDivider()
     sub:CreateButton((e and e.note and not e.removed) and "Edit note..." or "Add note...", function() editNote(snap) end)
+    -- Asking is the one entry here that leaves this machine, so it is a separate
+    -- click below a divider rather than sitting among the rating controls.
+    if ns.ask and IsInGuild and IsInGuild() then
+        sub:CreateDivider()
+        sub:CreateButton("Ask the guild about them", function() ns.ask.start(snap) end)
+    end
     if isActive(e) then
         sub:CreateButton(color(GREY, "Remove from list"), function() removeEntry(snap.guid) end)
     end
@@ -1020,6 +1033,14 @@ SlashCmdList.THESHITLIST = function(msg)
         local run = TheShtListBackup.run or TheShtListBackup.lastRun
         if run and ns.showRate then ns.showRate(run)
         else say("no dungeon/raid run to rate yet (runs count once you've been grouped inside for 10+ minutes).") end
+    elseif cmd == "ask" then
+        if ns.ask then ns.ask.command(rest) else say("guild sharing didn't load.") end
+    elseif cmd == "answerasks" then
+        db.settings.answerAsks = not db.settings.answerAsks
+        say("answering guild asks " .. onOff(db.settings.answerAsks))
+        if db.settings.answerAsks then
+            say(color(GREY, "a guildmate asking about someone on your list now gets your tags, with your name on them. Your notes and thumbs never leave."))
+        end
     elseif cmd == "debug" then
         -- developer only, and not in /tsl help on purpose. Nothing here sends
         -- anything unless you type "comm ping" yourself.
@@ -1029,8 +1050,10 @@ SlashCmdList.THESHITLIST = function(msg)
             if ns.comm and ns.comm.debug then ns.comm.debug(more) else say("comm module didn't load.") end
         elseif which == "guild" then
             if ns.guild and ns.guild.debug then ns.guild.debug(more) else say("guild module didn't load.") end
+        elseif which == "ask" then
+            if ns.ask and ns.ask.debug then ns.ask.debug(more) else say("ask module didn't load.") end
         else
-            say("/tsl debug comm | guild")
+            say("/tsl debug comm | guild | ask")
         end
     elseif cmd == "" or cmd == "show" then
         if ns.toggleWindow then ns.toggleWindow() end
@@ -1050,6 +1073,7 @@ SlashCmdList.THESHITLIST = function(msg)
         say("/tsl banner | sound | good  - toggle banner (" .. onOff(db.settings.banner) .. "), sound ("
             .. onOff(db.settings.sound) .. "), announcing good players (" .. onOff(db.settings.announceGood) .. ")")
         say("/tsl test  - preview a warning     /tsl macrobackup  - extra backup copy in hidden macros (" .. onOff(db.settings.macroBackup) .. ")")
+        say("/tsl ask  - target someone and ask your guild about them    /tsl answerasks  - answer other people's asks (" .. onOff(db.settings.answerAsks) .. ")")
     end
 end
 

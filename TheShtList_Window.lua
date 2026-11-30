@@ -181,10 +181,15 @@ local function showClaimTooltip(row)
     for sender, c in pairs(entry and entry.claims or {}) do
         local stale = ns.guild.isStale(c)
         local shade = stale and 0.55 or 1
-        GameTooltip:AddLine(sender .. "  -  " .. ns.guild.ago(c.at), shade, shade, shade * 0.9)
+        GameTooltip:AddLine(sender .. "  -  "
+            .. ((c.src == "ask") and "answered your ask " or "flagged them ") .. ns.guild.ago(c.at),
+            shade, shade, shade * 0.9)
         local txt = stripColors(ns.guild.claimText(c))
         if txt ~= "" then GameTooltip:AddLine("   " .. txt, shade, shade * 0.85, shade * 0.6, true) end
         if c.where then GameTooltip:AddLine("   in " .. c.where, 0.55, 0.55, 0.55) end
+        if c.lastSeen and c.lastSeen > 0 then
+            GameTooltip:AddLine("   they last grouped with them " .. ns.guild.ago(c.lastSeen), 0.55, 0.55, 0.55)
+        end
     end
 
     GameTooltip:AddLine(" ")
@@ -431,8 +436,14 @@ function update()
             row.seen:SetText(ns.color(stale and ns.GREY or ns.YELLOW, ns.guild.ago(claim.at)))
             local tags = ns.guild.claimText(claim)
             if tags == "" then tags = ns.color(ns.GREY, "(no tags)") end
-            local detail = ns.color(ns.GREY, item.sender .. ": ") .. tags
+            -- An alert is a judgment pushed at you; a reply is someone answering
+            -- a question you chose to ask. Reading the same would overstate one
+            -- or understate the other.
+            local verb = (claim.src == "ask") and " answered: " or ": "
+            local detail = ns.color(ns.GREY, item.sender .. verb) .. tags
                 .. (claim.where and ns.color(ns.GREY, "  -  " .. claim.where) or "")
+                .. ((claim.lastSeen and claim.lastSeen > 0)
+                    and ns.color(ns.GREY, "  -  grouped " .. ns.guild.ago(claim.lastSeen)) or "")
             -- Older claims are de-emphasised rather than hidden.
             row.detail:SetText(stale and ns.color(ns.GREY, stripColors(detail)) or detail)
             row:Show()
