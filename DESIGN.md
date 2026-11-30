@@ -140,14 +140,37 @@ reveals nothing you did not already choose to record.
 `C_ChatInfo.RegisterAddonMessagePrefix("TSL")`, `C_ChatInfo.SendAddonMessage`
 with channel `"GUILD"`, received via `CHAT_MSG_ADDON`.
 
-**Pre-flight check required:** confirm `C_ChatInfo` exists and guild addon
-messages actually deliver on this client (interface 16001). Plater ships
-AceComm-3.0 and ChatThrottleLib, which target exactly these calls, so the API is
-almost certainly present — but a bundled library referencing it is not proof it
-works. Verify in game before writing the protocol against it.
+### Pre-flight: DONE, 2026-11-30, interface 16001, build 1.60.1
 
-Every message fits in a single 255-byte payload. No chunking, no serialisation
-library, no `ChatThrottleLib` dependency. Pipe-delimited, version number second
+Measured in game with a throwaway addon (`TSLPreflight`, prefix `TSLPF` so test
+traffic could never be mistaken for a real claim). Raw results in that addon's
+SavedVariables. **Guild addon messages work.** What the measurements change:
+
+| Fact | Consequence |
+| --- | --- |
+| `C_ChatInfo` is a table; `SendAddonMessage`, `RegisterAddonMessagePrefix`, `IsAddonMessagePrefixRegistered`, `SendAddonMessageLogged` all present | Use them |
+| The **legacy globals `SendAddonMessage` and `RegisterAddonMessagePrefix` are `nil`** | No fallback branch. ForeverDungeonJournal's `elseif SendAddonMessage` path is dead code on this client |
+| `RegisterAddonMessagePrefix` returns a **status code, not a boolean**: `0` for `TSLPF`, `2` for a 17-char prefix | Compare `== 0`. Both values are truthy in Lua, so a truthiness test silently accepts failure |
+| `CHAT_MSG_ADDON` fires with **9 args**, channel `"GUILD"`, latency ~340–434ms | Retail arg order holds |
+| Sender arrives as **`"Hexx Xx"`** — first name, the surname separator, surname. No `-Realm` | Identical to `displayName()`. But it is a NAME, not a GUID: see the caveat below |
+| **You receive your own messages** (`heardSelf` on every one) | Must drop own sends. Free delivery confirmation if wanted |
+| **Oversize is silently TRUNCATED at 255, not rejected.** 256, 300 and 500 bytes all returned success and arrived as exactly 255 | The client will not tell us. The sender must length-check before transmitting, and the receiver must reject a message whose field count is short |
+| **Burst: 20 sent, all reported success, only the first 9 arrived. 11 vanished with no error** | This kills "no `ChatThrottleLib` dependency" as stated. Something must pace sends — see below |
+
+Byte budget re-checked against the real grammar rather than assumed: a GUID is
+exactly 20 characters here, the longest tag id is 8, all 16 tags with commas is
+115, a 12+12 name with its separator is 25. Worst-case alert = **203 of 255
+bytes**, so the headroom claim below holds — but with silent truncation as the
+failure mode, it needs a hard guard, not just headroom.
+
+**Still unproven:** nobody else was running the addon, so what is confirmed is a
+server round trip to ourselves, not that a guild mate receives it. The ~390ms
+latency is strong evidence of a real round trip (a local echo would be ~0ms), but
+delivery to another character needs a second client before Alerts are built.
+
+Every message fits in a single 255-byte payload. No chunking and no serialisation
+library — but sends MUST be paced, because the client accepts and silently drops
+them past roughly nine in a burst. Pipe-delimited, version number second
 so the grammar can change later:
 
 ```
@@ -329,8 +352,14 @@ is exactly what the current 46-entry list is.
 
 ## Build order
 
-1. Pre-flight: verify `C_ChatInfo` and guild addon messages on interface 16001.
+1. ~~Pre-flight: verify `C_ChatInfo` and guild addon messages on interface 16001.~~
+   **Done 2026-11-30 — transport works.** See the Transport section for the three
+   findings that change the protocol: no legacy globals, a status-code return, and
+   silent drops past ~9 messages in a burst.
 2. Transport, wire grammar, prefix registration, plus `/tsl debug comm`.
+   Now also needs: a send queue that paces messages, and a hard length check
+   before every send. Neither was in the original plan because the client was
+   assumed to reject what it actually accepts and discards.
 3. `db.guild` storage, TTL expiry on login, and the Guild tab.
 4. **Ask the guild.** The smaller feature, and it proves transport and storage
    with no broadcast risk.
