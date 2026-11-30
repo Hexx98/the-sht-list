@@ -436,7 +436,17 @@ is exactly what the current 46-entry list is.
    20-sends-a-minute circuit breaker in case a future bug loops. No send queue.
    **It has no automatic senders at all** — the only send path is the debug
    ping, so nothing can broadcast before the opt-in lands in step 7.
-3. `db.guild` storage, TTL expiry on login, and the Guild tab.
+3. ~~`db.guild` storage, TTL expiry on login, and the Guild tab.~~
+   **Done 2026-11-30 — `TheShtList_Guild.lua`.** Verified in game with seeded
+   claims: 4 players / 5 claims after seeding (one player carrying claims from
+   two senders, which is what the one-row-per-claim layout exists for), exactly
+   one claim dropped at the 180-day TTL leaving 3 / 4, both claims visible in
+   the tooltip, and `integrity` clean against populated data — no Lua table
+   reachable from both `db.players` and `db.guild`, which is how Invariant 1
+   would really break. Invariant 1 is structural: the module never writes
+   `db.players` and reads it only inside `integrity()`. `at` is stamped by the
+   receiver, so a sender cannot backdate the age shown. No promotion path yet,
+   so there is still no route from `db.guild` into `db.players` at all.
 4. **Ask the guild.** The smaller feature, and it proves transport and storage
    with no broadcast risk.
 5. **Alerts** — proof of contact, the cap, the toast, copy-to-my-list.
