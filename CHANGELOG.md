@@ -12,6 +12,20 @@ Guild sharing is being built: transport, the guild list with its own tab and
 expiry, Ask the guild, disputed-claim detection, the opt-in flow, and alerts.
 It will ship together with the surname and sorting work below.
 
+Also in this version, and visible outside guild sharing:
+
+- **Your last few runs are remembered instead of just the last one.** Walking out
+  of a dungeon into a quest group used to overwrite the dungeon, so telling the
+  guild about the group you had just finished with stopped working as soon as
+  anything else happened.
+- **Open-world groups count as runs**, so a ninja looter at a rare spawn or in a
+  group quest can be reported like one in a dungeon. Tags about how someone
+  played their role — bad tank, bad healer, terrible damage, pulls everything —
+  still need a dungeon or raid behind them. Battleground and arena groups do not
+  count: nobody chose to be in one together.
+- **The end-of-run rating window is unchanged**: still dungeons and raids only,
+  still ten minutes, and `/tsl rate` still ignores a run too short for it.
+
 The 1.1.0 section below was finished and packaged but **never published** —
 the decision was to release both features in one go rather than back-to-back,
 so it becomes part of the next version rather than a release of its own.

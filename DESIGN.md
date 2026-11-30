@@ -112,32 +112,45 @@ Alerts cannot: a player you are about to group with, whom nobody broadcast about
 
 The single strongest mitigation, and it needs no new bookkeeping.
 
-`TheShtList_LFG.lua` already records runs per character in
-`TheShtListBackup.run` and `.lastRun`:
+`TheShtList.lua` records runs per character in `TheShtListBackup.run` (the live
+one) and `.runs` (the last `RUNS_KEPT` = **6** finished ones, newest first):
 
 ```lua
-run = { id = "<time>:<key>", key = key, where = where, start = now,
+run = { id = "<time>:<key>", kind = "instance" | "group", key = key, where = where,
+        start = now, brief = true or nil,
         members = { [guid] = { guid, name, realm, class, since, last } },
         votes = {} }
 ```
 
 **Rule:** a player may only be the subject of an outgoing Alert if their GUID
-appears in `run.members` or `lastRun.members`, and the run started less than
-`ALERT_WINDOW` (**4 hours**, raised from the proposed 2 on 2026-11-30) ago.
+appears in the members of the live run or of a kept run, and that run started
+less than `ALERT_WINDOW` (**4 hours**, raised from the proposed 2 on 2026-11-30)
+ago.
 
 Four rather than two because two hours pushes you to flag while still annoyed,
 and four lets you cool off first — which tends to improve claim quality rather
 than degrade it. Four hours is still far from re-firing an old grudge as news,
 which is what the window is for.
 
-**The window is often not the binding constraint.** Only one past run is kept —
-`TheShtListBackup.lastRun` is overwritten by the next one — so entering a second
-dungeon ends your ability to alert about the first group, however recently it
-happened. Raising the window to four hours makes this *more* likely to be what
-stops you, since you are more likely to run a second dungeon within four hours
-than within two. Keeping the last few runs instead of one would fix it and is
-not built; worth doing if anyone reports being unable to flag someone they
-clearly just grouped with.
+**`alert.proof` picks the strongest qualifying run, not the latest one**, and
+that is load-bearing rather than tidy. Since a run's `kind` now decides which
+tags may travel (below), taking the most recent run silently downgrades the
+claim: walk out of a dungeon with the group still together and the live run is an
+*open-world* one, so a role tag would be refused about someone you had just
+finished tanking for. A dungeon beats a world group; among equals the newer wins.
+Every candidate is already a real run inside the window, so preferring one over
+another cannot weaken proof of contact — it only stops it understating what
+happened. (Found by the test port, not in game.)
+
+**The window used to be mostly decorative.** Only one past run was kept —
+`TheShtListBackup.lastRun`, overwritten by whatever happened next — so entering a
+second dungeon ended your ability to alert about the first group however recently
+it happened, and raising the window to four hours made that *more* likely to be
+what stopped you. Fixed on 2026-11-30: `.runs` keeps six, and an old `.lastRun`
+is folded into it once on upgrade. It is a list rather than an alias of the old
+field on purpose — SavedVariables writes two references to one table as two
+separate copies, so an alias would quietly stop being one after the next
+`/reload` and the two would then drift apart.
 
 What this buys:
 
@@ -150,33 +163,76 @@ What this buys:
 Ask-the-guild replies are *not* gated this way: answering "yes, he's on my list"
 reveals nothing you did not already choose to record.
 
-### It is narrower than "grouped" — found in testing, 2026-11-30
+### It was narrower than "grouped" — found in testing, fixed 2026-11-30
 
-`run.members` is only populated inside a **dungeon or raid instance**:
-`instanceKey()` returns a key for `itype == "party"` or `"raid"` and nil for
-everything else, so an open-world group records no run at all. Proof of contact
-therefore reads "you were in an instance with them", not "you grouped with them".
+`run.members` used to be populated only inside a **dungeon or raid instance**:
+the old `instanceKey()` returned a key for `itype == "party"` or `"raid"` and nil
+for everything else, so an open-world group recorded no run at all. Proof of
+contact read "you were in an instance with them", not "you grouped with them" —
+and said the latter.
 
-**That is a real gap, not just wording.** Ninja looting is not dungeon-only — a
+**That was a real gap, not just wording.** Ninja looting is not dungeon-only — a
 world boss, a rare spawn, a quest group sharing a drop are all open-world, and
-none of them can currently be alerted about. The person wronged in exactly the
-situation the feature exists for may find it refuses to help them.
+none of them could be alerted about. The person wronged in exactly the situation
+the feature exists for found it refused to help them.
 
-Options, undecided:
+Three options were on the table: leave it; track open-world groups too; or track
+them and mark the claim so a receiver can weigh it. **Option 2 was chosen** and
+is built, in the shape below. Option 3 was dropped because a receiver cannot
+verify *any* of this — proof of contact binds the sending client, so a marker
+saying "this was only a world group" is a courtesy the way the TTL is, and it
+costs wire bytes to carry something no receiver can check. `where` already shows
+"Elwynn Forest" rather than "Blackrock Depths", which is the same information
+earned for free.
 
-1. **Leave it.** Instances are where the design's examples happen, and the
-   narrow rule is the one with the cleanest evidence — a shared instance is
-   unambiguous, whereas "was in a group" includes a party someone was in for
-   fifteen seconds.
-2. **Track open-world groups too**, with a shorter window. More coverage, weaker
-   evidence, and a new way to manufacture contact: invite someone, wait, flag
-   them. The instance requirement makes fabricated contact cost a dungeon run.
-3. **Track them but mark the claim differently**, so a receiver can see whether
-   the claimed contact was an instance or a group invite and weigh it.
+**What counts as a run now:**
 
-Option 2's manufactured-contact problem is the reason this is not obvious. The
-instance requirement is not just stricter, it is *expensive to fake*, and that is
-most of what makes proof of contact worth anything.
+- `itype == "party"` or `"raid"` → `kind = "instance"`, keyed on the instance id.
+- `itype == "none"` → `kind = "group"`, keyed on the string `"world"` rather than
+  on the zone, so walking from one zone into the next does not split a single
+  quest group into two runs.
+- Battlegrounds and arenas (`"pvp"`, `"arena"`) are **deliberately not runs**. A
+  matchmaker put you in them, so being in one together says nothing either of you
+  agreed to, and proof of contact is only worth something while it stays mutual:
+  someone has to invite and someone has to accept. That mutuality is what makes
+  the rule hard to use on a stranger.
+
+**Manufactured contact was the live objection to option 2, and the answer is to
+gate the claim rather than the group.** A world group is cheap to fabricate —
+invite, wait, flag — whereas faking a shared instance costs a dungeon run. So
+tags about how someone played their **role** (`baddps`, `badheal`, `badtank`,
+`pulls`) can only travel from an instance, while loot and behaviour tags
+(`ninja`, `quitter`, `afk`, `nolisten`, `asshole`) travel from either. "Bad tank"
+from a ninety-second quest group is not an observation anyone made; a ninja loot
+from a rare spawn is. This also means the cheap-to-fabricate route only ever
+yields the claims that were always about behaviour, never the performance
+judgments that needed a run to observe.
+
+The refusal says which it is: *"the bad tags you gave them only count from a
+dungeon or raid, and Elwynn Forest was an open-world group"* — naming the group,
+rather than the old flat "tag them with something bad first", which would have
+been simply false.
+
+**Recording a run and offering to rate it are now two decisions**, and they used
+to be one. Proof of contact wants anything that was really a group, so a run is
+kept after `RUN_KEEP_SECONDS` (60) and marked `brief` if it did not reach
+`RUN_MIN_SECONDS` (600); the end-of-run rating window is still a dungeon you sat
+through for ten minutes, and `/tsl rate` skips `brief` runs so its "runs count
+once you've been grouped inside for 10+ minutes" stays true. A thirty-second
+invite-and-leave is kept nowhere and proves nothing.
+
+**Known and left alone:** leaving a group and being invited into another within
+the tracker's 2-second debounce would carry the old run forward, so its `start`
+and `where` would describe the earlier group. It cannot add anyone you were not
+grouped with — members are only ever added from the current roster, never
+removed — so it cannot manufacture proof of contact. The worst case is a claim
+whose circumstances are a few minutes stale.
+
+A ghost legging it back to an instance door is still on that dungeon's run. Now
+that the world outside counts as a group, without an explicit guard the graveyard
+would end the dungeon run and open an unrelated world one in its place — which
+would both fire the rating window mid-dungeon and downgrade every claim about
+that group.
 
 ## Transport
 
@@ -471,7 +527,10 @@ recipient configures, which is why they carry the weight here.
 
 **Mitigated**
 
-- Fabricated encounters — proof of contact makes them inexpressible.
+- Fabricated encounters — proof of contact makes them inexpressible. Qualified
+  since open-world groups began counting: fabricating a *world* group is cheap
+  (invite, wait, flag), so role tags are refused from one and only loot and
+  behaviour tags travel. Fabricating a shared instance still costs a dungeon run.
 - Stale grudges re-fired as news — the 4-hour alert window.
 - Mass dumping and brigading — the daily cap plus attribution.
 - Character assassination in prose — notes never leave the client.
@@ -636,3 +695,23 @@ is exactly what the current 46-entry list is.
 
 Shipping 1–4 alone would already be a useful release, and it stays reversible in
 a way a merged, permanent shared list never is.
+
+### After the build order: run history and open-world groups, 2026-11-30
+
+All seven steps done, then two things real use turned up, both in the proof-of-
+contact section above: the window was raised to 4 hours and the cap to 10, and
+the instance-only gap was closed by option 2 — run history, open-world groups as
+runs, and tags gated by run kind.
+
+This is the first change in this feature's life that touched code the published
+addon already depends on. Everything in steps 1–7 was additive and inert until
+switched on; `trackRun`/`finishRun` drive the end-of-run rating window that
+people are already using, so a bug there breaks something that shipped. Verified
+by a Python port of the whole state machine (42 assertions: the dungeon-then-
+world-group case, the tag gate both ways, resume, the history cap, the upgrade
+from a single `lastRun`, the ghost guard, brief runs, the window, and
+battlegrounds), with five mutations run to prove the tests can fail. The port
+found the strongest-run-not-latest bug before the game did.
+
+Still not closed: `Q`/`R` (Ask the guild) has never been observed crossing
+clients — only the `A`/`X` alert pair has. Five minutes with two characters.

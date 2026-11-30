@@ -34,11 +34,9 @@ local ADDON, ns = ...
 -- better claims rather than worse ones, and is still nowhere near re-firing an
 -- old grudge as news. Every message and UI string derives from this constant.
 --
--- NOTE the real limit is often not this number: only ONE past run is kept
--- (TheShtListBackup.lastRun is overwritten by the next one), so entering a
--- second dungeon wipes your ability to alert about the first group however
--- recent it was. A longer window makes that MORE likely to be what stops you,
--- not less -- see DESIGN.md.
+-- This number used to be mostly decorative, because only ONE past run was kept
+-- and entering a second dungeon wiped the first. The run tracker now keeps the
+-- last few runs, so four hours is the limit that actually binds.
 local ALERT_WINDOW  = 4 * 3600
 -- 10 a day, up from the design's proposed 3. Three is too tight for a heavy
 -- dungeon session: a cap that blocks honest use fails exactly when the feature
@@ -96,34 +94,75 @@ end
 -- Returns run, member on success; nil, reason otherwise. The run is per
 -- character (TheShtListBackup), which is right: you grouped with them on this
 -- character, and that is the circumstance being claimed.
+--
+-- It picks the STRONGEST shared run in the window, not the most recent one, and
+-- that distinction is load-bearing. Now that a run's kind decides which tags may
+-- travel, taking the latest run quietly downgrades the claim: walk out of a
+-- dungeon with the group still together and the live run is an open-world one, so
+-- "bad tank" would be refused about someone you had just finished tanking for. A
+-- dungeon beats a world group; among equals the newer wins. Every candidate is
+-- already a real run inside the window, so preferring one over another cannot
+-- weaken proof of contact -- it only stops it understating what happened.
+--
+-- Runs recorded before this version carry no kind. They were all instances, so
+-- that is what they are read as.
 function alert.proof(guid)
     if type(guid) ~= "string" or guid == "" then return nil, "no player" end
-    local B = TheShtListBackup
-    if type(B) ~= "table" then return nil, "no run history on this character" end
+    if type(TheShtListBackup) ~= "table" then return nil, "no run history on this character" end
     local now = time()
-    local run, m = proofFrom(B.run, guid, now)
-    if not run then run, m = proofFrom(B.lastRun, guid, now) end
-    if not run then
-        -- Says "dungeon or raid" because that is what it actually checks:
-        -- instanceKey() only returns a key for party/raid instances, so the run
-        -- tracker records nothing for an open-world group. "You haven't grouped
-        -- with them" was true of the data and misleading about the rule.
-        return nil, ("you haven't been in a dungeon or raid with them in the last %d hours")
+    local best, bestM
+
+    local function consider(r)
+        local run, m = proofFrom(r, guid, now)
+        if not run then return end
+        if not best then best, bestM = run, m; return end
+        local bestIsRun = (best.kind or "instance") == "instance"
+        local thisIsRun = (run.kind or "instance") == "instance"
+        if (thisIsRun and not bestIsRun)
+           or (thisIsRun == bestIsRun and (run.start or 0) > (best.start or 0)) then
+            best, bestM = run, m
+        end
+    end
+
+    consider(ns.liveRun and ns.liveRun() or TheShtListBackup.run)
+    for _, r in ipairs(ns.runHistory and ns.runHistory() or {}) do consider(r) end
+
+    if not best then
+        -- "Grouped" is honest again: the tracker now records open-world groups as
+        -- well as dungeons, so this no longer silently means "dungeon or raid".
+        return nil, ("you haven't been grouped with them in the last %d hours")
             :format(ALERT_WINDOW / 3600)
     end
-    return run, m
+    return best, bestM
 end
 
 -- Only BAD tags travel. An alert is a warning by construction -- there is no
 -- such thing as alerting the guild that someone was great, because praise does
 -- not need a scarce rate-limited channel and mixing the two would make the
 -- toast ambiguous. Good tags still reach people through Ask the guild.
-local function badTagIds(e)
-    local ids = {}
+-- Tags that only mean anything from a dungeon or raid. Letting open-world groups
+-- count as proof of contact is what closed the gap where a ninja looter in a
+-- group-quest party was unflaggable -- but a claim about how someone played their
+-- ROLE needs a run they played it in. "Bad tank" from a ninety-second quest group
+-- is not an observation, and the two kinds of group are not equally good evidence
+-- for every kind of claim. Loot and behaviour happen anywhere; healing a dungeon
+-- does not. So the gate is on the claim, not on the group.
+local INSTANCE_ONLY = { baddps = true, badheal = true, badtank = true, pulls = true }
+alert.INSTANCE_ONLY = INSTANCE_ONLY
+
+-- Returns the comma-separated ids that may travel from a run of this kind, how
+-- many those are, and how many bad tags are held in total -- the third number is
+-- what lets the refusal say "you only tagged them with things that need a dungeon"
+-- instead of the flatly wrong "tag them with something bad first".
+local function badTagIds(e, kind)
+    local ids, held = {}, 0
     for _, t in ipairs(ns.TAGS or {}) do
-        if t.bad and e and e.tags and e.tags[t.id] then ids[#ids + 1] = t.id end
+        if t.bad and e and e.tags and e.tags[t.id] then
+            held = held + 1
+            if kind == "instance" or not INSTANCE_ONLY[t.id] then ids[#ids + 1] = t.id end
+        end
     end
-    return table.concat(ids, ","), #ids
+    return table.concat(ids, ","), #ids, held
 end
 alert.badTagIds = badTagIds
 
@@ -152,8 +191,14 @@ function alert.eligible(guid)
     local run, why = alert.proof(guid)
     if not run then return false, why end
     local e = ns.players and ns.players[guid]
-    local _, n = badTagIds(e)
-    if n == 0 then return false, "tag them with something bad first - only bad tags are sent" end
+    local _, n, held = badTagIds(e, run.kind or "instance")
+    if n == 0 then
+        if held > 0 then
+            return false, ("the bad tags you gave them only count from a dungeon or raid, and %s was an open-world group")
+                :format(run.where or "that group")
+        end
+        return false, "tag them with something bad first - only bad tags are sent"
+    end
     return true, nil, run
 end
 
@@ -169,7 +214,10 @@ function alert.send(snap)
     end
 
     local e = ns.players[guid]
-    local ids = badTagIds(e)
+    -- Same call, same kind: whatever eligible() decided may travel is exactly what
+    -- goes. Filtering in one place and sending from another is how a gate like this
+    -- gets quietly bypassed later.
+    local ids = badTagIds(e, run.kind or "instance")
     local name = ns.displayName(e)
     local a = store()
 
@@ -446,30 +494,42 @@ function alert.debug(arg)
         say(("  shareAlerts=%s recvAlerts=%s optIn=%s banner=%s")
             :format(tostring(s and s.shareAlerts), tostring(s and s.recvAlerts),
                     tostring(ns.sharing and ns.sharing.enabled()), tostring(s and s.banner)))
-        local B = TheShtListBackup
-        local run = B and (B.run or B.lastRun)
-        if run then
+        local function line(run, label)
             local n = 0
             for _ in pairs(run.members or {}) do n = n + 1 end
-            say(("  last run: %s, %d member(s), started %s%s"):format(tostring(run.where),
-                n, ns.guild.ago(run.start),
+            say(("  %s %s: %s, %d member(s), started %s%s"):format(label,
+                (run.kind or "instance") == "instance" and "dungeon" or "world group",
+                tostring(run.where), n, ns.guild.ago(run.start),
                 (time() - (run.start or 0) > ALERT_WINDOW) and " (too old to alert about)" or " (still in window)"))
-        else
+        end
+        local live = ns.liveRun and ns.liveRun()
+        if live then line(live, "live") end
+        local hist = ns.runHistory and ns.runHistory() or {}
+        for i, r in ipairs(hist) do line(r, "kept #" .. i) end
+        if not live and #hist == 0 then
             say("  no run recorded on this character - proof of contact will refuse everything")
         end
-        say("/tsl debug alert [status | proof | fakerun <name> | faketoast | fakealert | cap]")
+        say("/tsl debug alert [status | proof | fakerun <name> [world] | faketoast | fakealert | cap]")
 
     elseif what == "proof" then
         -- Checks proof of contact against everyone in the current/last run, so
         -- the rule can be seen working rather than inferred from a refusal.
-        local B = TheShtListBackup
-        local run = B and (B.run or B.lastRun)
-        if not run then say("no run on this character.") return end
-        for guid, m in pairs(run.members or {}) do
-            local ok, why = alert.eligible(guid)
-            say(("  %s: %s"):format(tostring(m.name), ok and ns.color(ns.GREEN, "can alert")
-                or ns.color(ns.GREY, tostring(why))))
+        local seen, any = {}, false
+        local function check(run)
+            for guid, m in pairs(run.members or {}) do
+                if not seen[guid] then
+                    seen[guid] = true
+                    any = true
+                    local ok, why = alert.eligible(guid)
+                    say(("  %s (%s): %s"):format(tostring(m.name), tostring(run.where),
+                        ok and ns.color(ns.GREEN, "can alert") or ns.color(ns.GREY, tostring(why))))
+                end
+            end
         end
+        local live = ns.liveRun and ns.liveRun()
+        if live then check(live) end
+        for _, r in ipairs(ns.runHistory and ns.runHistory() or {}) do check(r) end
+        if not any then say("no run on this character.") end
 
     elseif what == "faketoast" then
         -- The toast only, no network, so the buttons can be checked in isolation.
@@ -509,6 +569,16 @@ function alert.debug(arg)
             return
         end
 
+        -- "fakerun <name> world" forges an OPEN-WORLD group instead of a dungeon,
+        -- which is the only way to see the tag gate refuse a role tag without
+        -- actually standing in Elwynn with a willing accomplice.
+        local fakeKind = "instance"
+        local stripped = rest:gsub("%s*world$", "")
+        if stripped ~= rest or rest == "world" then
+            fakeKind = "group"
+            rest = (rest == "world") and "" or strtrim(stripped)
+        end
+
         local guid, who
         if rest ~= "" then
             local want = rest:lower()
@@ -534,16 +604,21 @@ function alert.debug(arg)
             return
         end
 
-        -- lastRun, not run, so this cannot interfere with a live dungeon. The
-        -- place name is deliberately obvious: `where` travels on the wire, so a
-        -- receiver can see the claimed run was fabricated for a test.
+        -- Into history, not over the live run, so this cannot interfere with a
+        -- dungeon in progress. The place name is deliberately obvious: `where`
+        -- travels on the wire, so a receiver can see the run was fabricated.
         local now = time()
-        TheShtListBackup.lastRun = {
-            id = now .. ":FAKERUN", key = "FAKERUN", where = "[test] Fabricated Depths",
+        local run = {
+            id = now .. ":FAKERUN", kind = fakeKind,
+            key = (fakeKind == "instance") and "FAKERUN" or "world",
+            where = (fakeKind == "instance") and "[test] Fabricated Depths"
+                                              or "[test] Fabricated Fields",
             start = now - 300, ended = now - 60, votes = {},
             members = { [guid] = { guid = guid, name = who, since = now - 300, last = now - 60 } },
         }
-        say(("fabricated a run with %s, started 5 minutes ago."):format(tostring(who)))
+        if ns.rememberRun then ns.rememberRun(run) else TheShtListBackup.runs = { run } end
+        say(("fabricated a %s with %s, started 5 minutes ago."):format(
+            fakeKind == "instance" and "dungeon run" or "world group", tostring(who)))
         local can, why = alert.eligible(guid)
         say(can and ns.color(ns.GREEN, "  proof of contact now passes - Tell the guild should be available")
                 or ("  still can't alert: " .. tostring(why)))

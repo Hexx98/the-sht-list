@@ -829,16 +829,88 @@ local function queueScan(quiet)
 end
 
 -- ------------------------------------------------------------------ runs (end-of-run rating)
--- A "run" = time spent grouped inside a dungeon/raid. Everyone seen in the group while
--- inside is remembered, so the prompt still works after they've left the group. Stored
--- per character (TheShtListBackup.run / .lastRun) so it survives /reload mid-dungeon.
+-- A "run" = time spent grouped, either inside a dungeon/raid or out in the world.
+-- Everyone seen in the group is remembered, so the prompt still works after they've
+-- left it. Stored per character (TheShtListBackup.run / .runs) so it survives a
+-- /reload mid-dungeon.
 local RUN_MIN_SECONDS = 10 * 60   -- shorter than this (wrong portal, instant wipe) = no prompt
 local RESUME_SECONDS = 30 * 60    -- left and came back (repairs, hearth) = same run
+local RUN_KEEP_SECONDS = 60       -- shorter than this isn't a group anyone can be judged from
+local RUNS_KEPT = 6               -- finished runs remembered, newest first
 local promptPending = false       -- run ended during combat; show the prompt afterwards
 
-local function instanceKey()
+-- A run is either a dungeon/raid ("instance") or an open-world group ("group").
+-- Battleground and arena groups are deliberately NOT runs: a matchmaker put you
+-- in them, so being in one together says nothing either of you agreed to -- and
+-- proof of contact is only worth something while it stays mutual. Someone has to
+-- invite and someone has to accept.
+local function runContext()
     local name, itype, _, _, _, _, _, instanceID = GetInstanceInfo()
-    if itype == "party" or itype == "raid" then return tostring(instanceID or name), name end
+    if itype == "party" or itype == "raid" then
+        return "instance", tostring(instanceID or name), name
+    end
+    if itype == "none" then
+        -- Keyed on the group rather than the zone, so walking from one zone into
+        -- the next doesn't split a single quest group into two runs. `where` stays
+        -- the zone you grouped up in, which is the circumstance worth recording.
+        local zone = (GetRealZoneText and GetRealZoneText()) or name
+        if zone == nil or zone == "" then zone = "the world" end
+        return "group", "world", zone
+    end
+    return nil
+end
+
+-- Finished runs, newest first. There used to be exactly one B.lastRun, overwritten
+-- by whatever happened next, so walking out of a dungeon into a quest group
+-- destroyed the dungeon's record -- the stronger evidence replaced by the weaker.
+-- B.runs is now the only store. The old single run is folded in once and lastRun
+-- cleared, deliberately rather than kept as an alias: SavedVariables writes two
+-- references to one table as two separate copies, so an alias would quietly stop
+-- being one after the next /reload and the two would then drift apart.
+local function runs()
+    local B = TheShtListBackup
+    if type(B) ~= "table" then return {} end
+    if type(B.runs) ~= "table" then
+        B.runs = {}
+        if type(B.lastRun) == "table" then B.runs[1] = B.lastRun end
+    end
+    if B.lastRun ~= nil then B.lastRun = nil end
+    return B.runs
+end
+
+local function remember(run)
+    if type(run) ~= "table" then return end
+    local list = runs()
+    for i = #list, 1, -1 do
+        if list[i] == run or (run.id and list[i].id == run.id) then table.remove(list, i) end
+    end
+    table.insert(list, 1, run)
+    for i = #list, RUNS_KEPT + 1, -1 do table.remove(list, i) end
+end
+
+-- The newest finished run, optionally of one kind. `rateable` also skips runs too
+-- short to have earned the rating window, so /tsl rate still means what it says
+-- now that brief runs are remembered as proof of contact.
+local function lastRun(kind, rateable)
+    for _, r in ipairs(runs()) do
+        if (not kind or (r.kind or "instance") == kind) and not (rateable and r.brief) then
+            return r
+        end
+    end
+    return nil
+end
+
+-- Takes a resumable run back OUT of history: you stepped outside and came back,
+-- so it is the live run again rather than a second record of the same one.
+local function takeRun(key, now)
+    local list = runs()
+    for i, r in ipairs(list) do
+        if r.key == key and (r.kind or "instance") == "instance"
+           and r.ended and now - r.ended < RESUME_SECONDS then
+            table.remove(list, i)
+            return r
+        end
+    end
     return nil
 end
 
@@ -855,8 +927,16 @@ local function finishRun(force) -- force = /tsl endrun (testing): skip the 10-mi
     if not run then return end
     run.ended = time()
     if not next(run.members) then return end
-    if not force and run.ended - run.start < RUN_MIN_SECONDS then return end
-    B.lastRun = run
+    local lasted = run.ended - run.start
+
+    -- Remembering a run and offering to rate it used to be one decision, and they
+    -- are two: proof of contact wants anything that was really a group, while the
+    -- rating window is still a dungeon you sat through for ten minutes.
+    if lasted < RUN_KEEP_SECONDS and not force then return end
+    run.brief = (lasted < RUN_MIN_SECONDS and not force) or nil
+    remember(run)
+    if (run.kind or "instance") ~= "instance" then return end
+    if run.brief then return end
     local n = 0
     for _ in pairs(run.members) do n = n + 1 end
     say("run over: " .. (run.where or "?") .. " with " .. n .. " player(s). Rate them now, or any time with " .. color("ffffffff", "/tsl rate") .. ".")
@@ -866,23 +946,34 @@ end
 local function trackRun()
     local B = TheShtListBackup
     if not B then return end
-    local key, where = instanceKey()
+    local kind, key, where = runContext()
     local now = time()
-    if key and IsInGroup() then
+
+    -- A ghost legging it back to the instance door is still on that dungeon's run.
+    -- Now that the world outside counts as a group too, without this the graveyard
+    -- would end the dungeon run and open an unrelated world one in its place.
+    if B.run and (B.run.kind or "instance") == "instance" and kind ~= "instance"
+       and UnitIsDeadOrGhost("player") then
+        return
+    end
+
+    if kind and IsInGroup() then
         local run = B.run
         if run and run.key ~= key then
-            finishRun() -- went straight from one dungeon into another
+            finishRun() -- one dungeon straight into another, or out into the world
             run = nil
         end
         if not run then
-            local last = B.lastRun
-            if last and last.key == key and last.ended and now - last.ended < RESUME_SECONDS then
-                run = last -- came back to finish it; keep members and votes
-                run.ended = nil
-                B.lastRun = nil
+            -- Only instance runs resume. A world run keyed on the group would
+            -- otherwise merge two unrelated quest groups half an hour apart into
+            -- one, and claim you grouped with people you never saw.
+            run = (kind == "instance") and takeRun(key, now) or nil
+            if run then
+                run.ended, run.brief = nil, nil -- came back to finish it; keep members and votes
                 if ns.hideRate then ns.hideRate() end
             else
-                run = { id = now .. ":" .. key, key = key, where = where, start = now, members = {}, votes = {} }
+                run = { id = now .. ":" .. key, kind = kind, key = key, where = where,
+                        start = now, members = {}, votes = {} }
             end
             B.run = run
         end
@@ -900,8 +991,6 @@ local function trackRun()
             end
         end
     elseif B.run then
-        -- a ghost being ported out after releasing is a corpse run, not the end of the run
-        if not key and UnitIsDeadOrGhost("player") then return end
         finishRun()
     end
 end
@@ -1047,9 +1136,11 @@ SlashCmdList.THESHITLIST = function(msg)
     elseif cmd == "endrun" then
         -- testing: end the current run right now, as if you'd left after 10+ minutes
         if TheShtListBackup.run then finishRun(true)
-        else say("not tracking a run right now (you need to be grouped inside a dungeon/raid).") end
+        else say("not tracking a run right now (you need to be in a group).") end
     elseif cmd == "rate" then
-        local run = TheShtListBackup.run or TheShtListBackup.lastRun
+        local live = TheShtListBackup.run
+        if live and (live.kind or "instance") ~= "instance" then live = nil end
+        local run = live or lastRun("instance", true)
         if run and ns.showRate then ns.showRate(run)
         else say("no dungeon/raid run to rate yet (runs count once you've been grouped inside for 10+ minutes).") end
     elseif cmd == "ask" then
@@ -1116,6 +1207,10 @@ ns.castVote, ns.tally, ns.score = castVote, tally, score
 ns.loadFailed = function() return loadFailed, markedCount end
 ns.entryCount = function() return entryCount() end
 ns.entryFor = function(snap, create) return entryFor(snap, create) end
+-- Run history, for proof of contact. Alerts read it; nothing outside this file writes
+-- it except the dev-only forged run, which goes through rememberRun like a real one.
+ns.runHistory, ns.rememberRun, ns.lastRun = runs, remember, lastRun
+ns.liveRun = function() return TheShtListBackup and TheShtListBackup.run end
 
 -- ------------------------------------------------------------------ events
 local f = CreateFrame("Frame")
@@ -1153,7 +1248,7 @@ f:SetScript("OnEvent", function(_, event, ...)
         queueTrack()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if promptPending then
-            local run = TheShtListBackup.lastRun
+            local run = lastRun("instance", true)
             if run then showPrompt(run) else promptPending = false end
         end
     elseif event == "PLAYER_LOGOUT" then
