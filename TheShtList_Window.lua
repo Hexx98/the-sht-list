@@ -178,7 +178,9 @@ local function showClaimTooltip(row)
     -- Every claim about this player, not just the row's, since that is the
     -- context you actually want when deciding.
     local entry = ns.guild.get(item.guid)
+    local idx = ns.guild.disputeIndex()
     for sender, c in pairs(entry and entry.claims or {}) do
+        local d = ns.guild.isDisputed(item.guid, sender, idx)
         local stale = ns.guild.isStale(c)
         local shade = stale and 0.55 or 1
         GameTooltip:AddLine(sender .. "  -  "
@@ -189,6 +191,13 @@ local function showClaimTooltip(row)
         if c.where then GameTooltip:AddLine("   in " .. c.where, 0.55, 0.55, 0.55) end
         if c.lastSeen and c.lastSeen > 0 then
             GameTooltip:AddLine("   they last grouped with them " .. ns.guild.ago(c.lastSeen), 0.55, 0.55, 0.55)
+        end
+        if d then
+            -- Both claims stay fully visible, with their tags and their names.
+            -- That is deliberate: marking a pair disputed and then hiding what
+            -- was said would let whoever flags second erase the first claim.
+            GameTooltip:AddLine("   disputed - " .. tostring(d.withSender)
+                .. " flagged them back over the same run", 1, 0.82, 0, true)
         end
     end
 
@@ -430,7 +439,10 @@ function update()
         if item and guildView then
             local e, claim = item.entry, item.claim
             local stale = ns.guild.isStale(claim)
-            row.name:SetText(ns.classColored(e, e.name or "?"))
+            -- Yellow already means "uncertain" in this addon (mixed verdicts, notes),
+            -- so a disputed claim borrows it rather than inventing a colour.
+            row.name:SetText(ns.classColored(e, e.name or "?")
+                .. (item.disputed and ("  " .. ns.color(ns.YELLOW, "(disputed)")) or ""))
             -- The age is the honest part. A six-month-old grudge is allowed to be
             -- remembered; it is not allowed to read as fresh news.
             row.seen:SetText(ns.color(stale and ns.GREY or ns.YELLOW, ns.guild.ago(claim.at)))
@@ -444,6 +456,8 @@ function update()
                 .. (claim.where and ns.color(ns.GREY, "  -  " .. claim.where) or "")
                 .. ((claim.lastSeen and claim.lastSeen > 0)
                     and ns.color(ns.GREY, "  -  grouped " .. ns.guild.ago(claim.lastSeen)) or "")
+                .. (item.disputed
+                    and ns.color(ns.YELLOW, "  -  they flagged each other") or "")
             -- Older claims are de-emphasised rather than hidden.
             row.detail:SetText(stale and ns.color(ns.GREY, stripColors(detail)) or detail)
             row:Show()

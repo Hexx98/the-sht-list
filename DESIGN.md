@@ -307,6 +307,40 @@ is cheap to spot.
 Show both marked **disputed** rather than taking either at face value. Costs
 almost nothing and refuses to pick a side the addon cannot adjudicate.
 
+**Built 2026-11-30.** `guild.disputeIndex()` builds the pairing in one pass, so
+the window marks rows without rescanning per row. Detection matches on NAMES
+rather than GUIDs, which is forced rather than chosen: claims are keyed by the
+sender string the wire gives us, and a subject's `name` is the same kind of
+string, so the two share one namespace. A pair must name the same place and fall
+within 30 minutes on `runAt` — a tolerance only needed because `runAt` is stamped
+from each sender's own clock. **If step 5 stamps it with `GetServerTime()` the
+two clients agree exactly**, and the tolerance stops mattering; it stays anyway,
+because equality that turns out to be wrong would silently stop detecting
+disputes altogether.
+
+Ask replies carry neither `where` nor `runAt` and so can never be disputed,
+which is right: nobody was answering about a run.
+
+### Dispute poisoning — open question
+
+Marking a pair disputed is **exploitable by the party who deserved the flag**. A
+genuine ninja looter, flagged by their victim, can flag the victim back over the
+same run and buy themselves a "disputed" label that makes a true claim look like
+a squabble. Proof of contact does not help, because the ninja really was in that
+run. `ALERT_CAP` limits volume, not this.
+
+The mitigation already in place is that **both claims stay fully visible**, with
+their tags and both names. Marking a pair disputed and then hiding what was said
+would let whoever flags second erase the first claim, which is strictly worse
+than not detecting disputes at all.
+
+What might help, unbuilt and undecided: claims carry `at`, so we know which one
+we heard first, and "we heard Jaxyl's claim two hours before the reply" is
+information a reader can weigh without the addon drawing a conclusion. It is
+imperfect — `at` is the receiver's arrival time, so a victim who was offline when
+the ninja sent theirs would appear to have flagged second. Worth discussing
+before building: showing a misleading order may be worse than showing none.
+
 ## Settings and defaults
 
 All sharing is **off by default**. An addon that starts broadcasting player

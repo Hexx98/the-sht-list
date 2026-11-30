@@ -195,6 +195,86 @@ function guild.wipe()
     if ns.db then ns.db.guild = {} end
 end
 
+-- ---------------------------------------------------------------- disputes
+
+-- Two players from the same run flagging each other is more likely a loot
+-- argument than two independent offences, so both claims are marked rather than
+-- either being taken at face value. The addon cannot adjudicate it and should
+-- not pretend to.
+--
+-- Detection works on NAMES, not GUIDs, and that is forced rather than chosen:
+-- claims are keyed by the sender string the wire gives us ("Hexx Xx"), and a
+-- subject's `name` is the same kind of string, so the two live in one namespace.
+-- X flagged Y is a claim under Y's guid keyed "X"; Y flagged X back is a claim
+-- under X's guid keyed "Y". Both must exist, name the same place, and come from
+-- the same run.
+--
+-- Two characters sharing a full first+last name would confuse this. Surnames
+-- make that much less likely than single names did, and the consequence is a
+-- wrongly-marked dispute rather than a wrongly-trusted claim, which is the right
+-- way round for a mistake to fall.
+local RUN_SKEW = 1800  -- seconds of tolerance when matching runAt
+
+-- Clock skew is the reason this is a window and not equality: `runAt` is stamped
+-- by each sender from their own machine. If step 5 stamps it with GetServerTime()
+-- the two clients agree exactly and this tolerance stops mattering -- but a
+-- tolerance that is never needed costs nothing, and equality that turns out to be
+-- wrong would silently stop detecting disputes at all.
+local function sameRun(a, b)
+    if type(a) ~= "number" or type(b) ~= "number" then return false end
+    return math.abs(a - b) <= RUN_SKEW
+end
+
+local function disputeKey(guid, sender) return guid .. "\0" .. sender end
+
+-- Built in one pass, keyed guid+sender, so the window can mark rows without
+-- rescanning the store for every claim it draws.
+function guild.disputeIndex()
+    local idx = {}
+    local g = store()
+    if not g then return idx end
+
+    local byName = {}
+    for guid, e in pairs(g) do
+        if type(e) == "table" and type(e.name) == "string" and e.name ~= "" then
+            byName[e.name:lower()] = guid
+        end
+    end
+
+    for guid, e in pairs(g) do
+        if type(e) == "table" and type(e.claims) == "table" and type(e.name) == "string" then
+            for sender, claim in pairs(e.claims) do
+                -- A dispute is about a specific shared run, so it needs both the
+                -- place and the time. Ask replies carry neither and can never be
+                -- disputed, which is correct: nobody was answering about a run.
+                if type(claim) == "table" and claim.where and claim.runAt
+                   and sender:lower() ~= e.name:lower() then
+                    local otherGuid = byName[sender:lower()]
+                    local other = otherGuid and g[otherGuid]
+                    local back = other and type(other.claims) == "table" and other.claims[e.name]
+                    if back and back.where == claim.where and sameRun(back.runAt, claim.runAt) then
+                        idx[disputeKey(guid, sender)] = {
+                            withGuid = otherGuid, withSender = e.name, where = claim.where,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    return idx
+end
+
+function guild.isDisputed(guid, sender, idx)
+    idx = idx or guild.disputeIndex()
+    return idx[disputeKey(guid, sender)]
+end
+
+function guild.countDisputed()
+    local n = 0
+    for _ in pairs(guild.disputeIndex()) do n = n + 1 end
+    return n
+end
+
 -- ---------------------------------------------------------------- reading
 
 function guild.get(guid)
@@ -209,10 +289,13 @@ function guild.allClaims()
     local out = {}
     local g = store()
     if not g then return out end
+    -- One index for the whole list rather than a rescan per row.
+    local idx = guild.disputeIndex()
     for guid, e in pairs(g) do
         if type(e) == "table" and type(e.claims) == "table" then
             for sender, claim in pairs(e.claims) do
-                out[#out + 1] = { guid = guid, entry = e, sender = sender, claim = claim }
+                out[#out + 1] = { guid = guid, entry = e, sender = sender, claim = claim,
+                                  disputed = idx[disputeKey(guid, sender)] }
             end
         end
     end
@@ -400,6 +483,17 @@ local SEED = {
     { guid = "Player-9999-SEED0004", name = "Oldgrudge Mcfaded", class = "MAGE",
       sender = "[seed] Jaxyl Nightreaver",
       tags = { "afk" },                where = "Zul'Farrak",                 ageDays = 220 },
+
+    -- A disputed pair. Detection matches a subject's `name` against the other
+    -- claim's SENDER key, so both of these carry the "[seed]" prefix on both
+    -- sides -- the convention has to hold in the name field too, or the pair
+    -- would not pair up.
+    { guid = "Player-9999-SEED0005", name = "[seed] Dorn Blackkettle", class = "PALADIN",
+      sender = "[seed] Vessa Quickstep",
+      tags = { "ninja" },              where = "Scholomance",                ageDays = 4 },
+    { guid = "Player-9999-SEED0006", name = "[seed] Vessa Quickstep", class = "ROGUE",
+      sender = "[seed] Dorn Blackkettle",
+      tags = { "ninja", "asshole" },   where = "Scholomance",                ageDays = 4 },
 }
 
 function guild.seed()
@@ -412,7 +506,7 @@ function guild.seed()
         local tags = {}
         for _, id in ipairs(s.tags) do tags[id] = true end
         guild.addClaim(guid, { name = s.name, class = s.class }, s.sender,
-            { tags = tags, where = s.where, runAt = now - s.ageDays * DAY })
+            { tags = tags, where = s.where, runAt = now - s.ageDays * DAY, src = "alert" })
         -- addClaim stamps `at` with the real clock, which is correct for real
         -- traffic; backdate it here so expiry has something to actually expire.
         g[guid].claims[s.sender].at = now - s.ageDays * DAY
@@ -428,8 +522,9 @@ function guild.debug(arg)
     if what == "seed" then
         local n = guild.seed()
         local p, c = guild.count()
-        say(("seeded %d claims -> %d players, %d claims held (expect 4 players / 5 claims: Grimwald carries two)."):format(n, p, c))
-        say(("TTL is %s, so /tsl debug guild expire should drop exactly the 220-day one, leaving 3 players / 4 claims."):format(guild.ttlLabel()))
+        say(("seeded %d claims -> %d players, %d claims held (expect 6 players / 7 claims: Grimwald carries two)."):format(n, p, c))
+        say(("disputed: %d (expect 2 - Dorn and Vessa flagged each other over the same Scholomance run)"):format(guild.countDisputed()))
+        say(("TTL is %s, so /tsl debug guild expire should drop exactly the 220-day one, leaving 5 players / 6 claims."):format(guild.ttlLabel()))
     elseif what == "expire" then
         local claims, players = guild.expire()
         local p, c = guild.count()
@@ -461,7 +556,8 @@ function guild.debug(arg)
         end
     else
         local p, c = guild.count()
-        say(("guild: %d players, %d claims, TTL %s"):format(p, c, guild.ttlLabel()))
+        say(("guild: %d players, %d claims (%d disputed), TTL %s")
+            :format(p, c, guild.countDisputed(), guild.ttlLabel()))
         say("/tsl debug guild [seed | expire | clear | ttl <days> | check]")
     end
 end
