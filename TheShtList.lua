@@ -179,9 +179,25 @@ local function classColored(e, text)
     return text
 end
 
+-- Forever characters have a first name and a last name, and the client joins the two
+-- with Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR, which
+-- is a space: "Cordelia Mendenhall". (Forever's own FrameXML does the same split --
+-- Blizzard_FrameXMLUtil/Camelot/NameUtil.lua, `local name, surname = UnitName(unit)`.)
+-- Read the constant rather than hardcoding the space, and fall back to a space if the
+-- client stops providing it.
+local function surnameSeparator()
+    local c = Constants and Constants.CharacterNameSeparatorConsts
+    local sep = c and c.CHARACTERNAME_SURNAME_SEPARATOR
+    return type(sep) == "string" and sep ~= "" and sep or " "
+end
+
+-- Last names live in the field this addon calls "realm", because that is the return
+-- they arrive on for a unit (realOrNil above keeps them and drops real server names).
+-- Join them the way the game writes them -- "Adven Turer" -- not with the "-Realm"
+-- hyphen other clients use, which is what this used to show.
 local function displayName(e)
     local n = e.name or "?"
-    if e.realm and e.realm ~= "" then n = n .. "-" .. e.realm end
+    if e.realm and e.realm ~= "" then n = n .. surnameSeparator() .. e.realm end
     return n
 end
 
@@ -858,13 +874,21 @@ local function printEntry(e)
     say(classColored(e, displayName(e)) .. ": " .. describe(e) .. seen)
 end
 
+-- Hyphens and spaces are interchangeable when matching a typed name: last names used
+-- to show with a hyphen, so "/tsl remove Adven-Turer" still finds who it used to.
+local function looseName(s)
+    s = (s or ""):lower():gsub("[%-%s]+", " ")
+    return strtrim(s)
+end
+
 local function findByName(name)
-    name = name:lower()
+    local want = looseName(name)
     local hits = {}
     for guid, e in pairs(players) do
         if isActive(e) then
-            local n = (e.name or ""):lower()
-            if n == name or displayName(e):lower() == name then hits[#hits + 1] = guid end
+            if looseName(e.name) == want or looseName(displayName(e)) == want then
+                hits[#hits + 1] = guid
+            end
         end
     end
     return hits
@@ -896,7 +920,7 @@ SlashCmdList.THESHITLIST = function(msg)
         if rest == "" then say("usage: /tsl remove <name>") return end
         local hits = findByName(rest)
         if #hits == 0 then say("no one named '" .. rest .. "' on the list.")
-        elseif #hits > 1 then say(#hits .. " matches - use Name-Realm (see /tsl list).")
+        elseif #hits > 1 then say(#hits .. " matches - use the full name, first and last (see /tsl list).")
         else removeEntry(hits[1]) end
     elseif cmd == "banner" or cmd == "sound" then
         db.settings[cmd] = not db.settings[cmd]

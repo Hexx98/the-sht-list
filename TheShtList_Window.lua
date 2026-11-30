@@ -31,7 +31,9 @@ end
 -- ------------------------------------------------------------------ data
 local function matches(e)
     if search == "" then return true end
-    local hay = { (e.name or ""), (e.realm or ""), (e.note or ""), (e.lastSeenWhere or "") }
+    -- displayName first, so searching a full name ("Adven Turer") matches even though
+    -- the two halves are stored in separate fields.
+    local hay = { ns.displayName(e), (e.name or ""), (e.realm or ""), (e.note or ""), (e.lastSeenWhere or "") }
     for id in pairs(e.tags or {}) do
         local t = ns.TAG_BY_ID[id]
         if t then hay[#hay + 1] = t.text end

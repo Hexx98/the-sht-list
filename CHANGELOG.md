@@ -6,6 +6,29 @@ Versions before 1.0.0 were development builds and were never published; they are
 kept here for the record. Dates are the date the work landed, except 1.0.0, which
 is the date it went up on CurseForge.
 
+## [1.1.0] — 2026-11-29
+
+### Fixed
+
+- **Last names now read the way the game writes them.** Forever characters have a
+  first name and a last name, and the addon was joining the two with a hyphen — the
+  way other WoW clients tack on a realm — so "Adven Turer" showed up as
+  "Adven-Turer". Names now use the client's own surname separator everywhere one
+  appears: warnings, the list window, tooltips, the group finder, the end-of-run
+  window and chat messages.
+
+### Changed
+
+- Searching the list window matches a whole name, so "Adven Turer" finds someone
+  even though the first and last names are stored separately.
+- `/tsl remove` takes either form, so `Adven-Turer` still works if that's what
+  you're used to typing.
+
+### Notes
+
+Nothing needs re-rating and no saved data changed — last names were already being
+recorded, they were just being written out with the wrong separator.
+
 ## [1.0.1] — 2026-11-11
 
 ### Fixed
