@@ -123,7 +123,21 @@ run = { id = "<time>:<key>", key = key, where = where, start = now,
 
 **Rule:** a player may only be the subject of an outgoing Alert if their GUID
 appears in `run.members` or `lastRun.members`, and the run started less than
-`ALERT_WINDOW` (proposed: 2 hours) ago.
+`ALERT_WINDOW` (**4 hours**, raised from the proposed 2 on 2026-11-30) ago.
+
+Four rather than two because two hours pushes you to flag while still annoyed,
+and four lets you cool off first — which tends to improve claim quality rather
+than degrade it. Four hours is still far from re-firing an old grudge as news,
+which is what the window is for.
+
+**The window is often not the binding constraint.** Only one past run is kept —
+`TheShtListBackup.lastRun` is overwritten by the next one — so entering a second
+dungeon ends your ability to alert about the first group, however recently it
+happened. Raising the window to four hours makes this *more* likely to be what
+stops you, since you are more likely to run a second dungeon within four hours
+than within two. Keeping the last few runs instead of one would fix it and is
+not built; worth doing if anyone reports being unable to flag someone they
+clearly just grouped with.
 
 What this buys:
 
@@ -373,7 +387,7 @@ that run, and `ALERT_CAP` limits volume rather than this.
 
 **But count what it costs them.** To produce a poisoned dispute on anyone's
 client the ninja must be in your guild (this is guild-channel only, with no
-federation), have been in the same instance within two hours, be running this
+federation), have been in the same instance within four hours, be running this
 addon, have opted in with `shareAlerts` on, and be willing to put their own name
 on a false claim in front of their own guild — about a run whose other members
 can contradict them.
@@ -448,7 +462,7 @@ recipient configures, which is why they carry the weight here.
 **Mitigated**
 
 - Fabricated encounters — proof of contact makes them inexpressible.
-- Stale grudges re-fired as news — the 2-hour alert window.
+- Stale grudges re-fired as news — the 4-hour alert window.
 - Mass dumping and brigading — the daily cap plus attribution.
 - Character assassination in prose — notes never leave the client.
 - One person's grudge becoming everyone's automatic red flag — only My list
@@ -501,7 +515,8 @@ is exactly what the current 46-entry list is.
    as reputation rather than a hit list, a genuine counterweight. But it doubles
    traffic and dilutes the alert's scarcity. Leaning yes, with good-tag alerts
    not counting against `ALERT_CAP`.
-3. **Window and cap values.** 2 hours and 3/day are guesses; worth an evening of
+3. **Window and cap values.** 3/day is still a guess; the window was raised from
+   2 to 4 hours on 2026-11-30 (see Proof of contact). Worth an evening of
    real use before fixing them. Note that the alert window and the TTL are
    unrelated knobs and should not be tuned together: the window is how fresh an
    encounter must be to broadcast at all, the TTL is how long the guild

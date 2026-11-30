@@ -29,7 +29,17 @@
 
 local ADDON, ns = ...
 
-local ALERT_WINDOW  = 2 * 3600    -- how recently you must have grouped, to send
+-- 4 hours, up from the design's proposed 2. Two hours pushes you to flag while
+-- still annoyed; four lets you cool off and decide, which tends to produce
+-- better claims rather than worse ones, and is still nowhere near re-firing an
+-- old grudge as news. Every message and UI string derives from this constant.
+--
+-- NOTE the real limit is often not this number: only ONE past run is kept
+-- (TheShtListBackup.lastRun is overwritten by the next one), so entering a
+-- second dungeon wipes your ability to alert about the first group however
+-- recent it was. A longer window makes that MORE likely to be what stops you,
+-- not less -- see DESIGN.md.
+local ALERT_WINDOW  = 4 * 3600
 local ALERT_CAP     = 3           -- per day, account-wide
 local RECV_SLACK    = 24 * 3600   -- receiver-side sanity window on runAt
 local TOAST_SECONDS = 30
