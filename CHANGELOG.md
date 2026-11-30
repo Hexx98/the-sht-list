@@ -6,7 +6,17 @@ Versions before 1.0.0 were development builds and were never published; they are
 kept here for the record. Dates are the date the work landed, except 1.0.0, which
 is the date it went up on CurseForge.
 
-## [1.1.0] — 2026-11-30
+## [Unreleased]
+
+Guild sharing is being built: transport, the guild list with its own tab and
+expiry, Ask the guild, disputed-claim detection, the opt-in flow, and alerts.
+It will ship together with the surname and sorting work below.
+
+The 1.1.0 section below was finished and packaged but **never published** —
+the decision was to release both features in one go rather than back-to-back,
+so it becomes part of the next version rather than a release of its own.
+
+## [1.1.0 — unreleased] — finished 2026-11-30
 
 ### Added
 
