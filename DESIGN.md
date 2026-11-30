@@ -155,7 +155,7 @@ SavedVariables. **Guild addon messages work.** What the measurements change:
 | Sender arrives as **`"Hexx Xx"`** — first name, the surname separator, surname. No `-Realm` | Identical to `displayName()`. But it is a NAME, not a GUID: see the caveat below |
 | **You receive your own messages** (`heardSelf` on every one) | Must drop own sends. Free delivery confirmation if wanted |
 | **Oversize is silently TRUNCATED at 255, not rejected.** 256, 300 and 500 bytes all returned success and arrived as exactly 255 | The client will not tell us. The sender must length-check before transmitting, and the receiver must reject a message whose field count is short |
-| **Burst: 20 sent, all reported success, only the first 9 arrived. 11 vanished with no error** | This kills "no `ChatThrottleLib` dependency" as stated. Something must pace sends — see below |
+| **Burst: 20 sent, only the first 9 arrived** | Eleven were dropped. "All reported success" was WRONG — see the correction below |
 
 Byte budget re-checked against the real grammar rather than assumed: a GUID is
 exactly 20 characters here, the longest tag id is 8, all 16 tags with commas is
@@ -168,9 +168,29 @@ server round trip to ourselves, not that a guild mate receives it. The ~390ms
 latency is strong evidence of a real round trip (a local echo would be ~0ms), but
 delivery to another character needs a second client before Alerts are built.
 
-Every message fits in a single 255-byte payload. No chunking and no serialisation
-library — but sends MUST be paced, because the client accepts and silently drops
-them past roughly nine in a burst. Pipe-delimited, version number second
+**Correction, same day.** The first reading of the burst result said it killed
+"no `ChatThrottleLib` dependency". It does not, on two counts.
+
+1. The harness never looked at what `SendAddonMessage` RETURNED. v0.1.0 called it
+   through a helper that handed back `(ok, firstValue)` and then stored the value
+   only when `pcall` had failed, so a throttle code reported by the client was
+   captured and discarded. ChatThrottleLib v32 — the copy Plater bundles — reads
+   that return as `Enum.SendAddonMessageResult` and handles
+   `AddonMessageThrottle` (3) by parking the queue and retrying after 0.35s,
+   which is strong reason to think this client does report the throttle. Being
+   re-measured with harness v0.2.0.
+2. Decisive regardless of 1: **nothing in this design sends in bursts.** Alerts
+   are capped at `ALERT_CAP` (3) per day and sent one at a time after a run, a
+   guildmate answers at most once per nonce, and a retraction is one message.
+   Twenty messages in a frame is roughly seven times anything the feature does.
+
+So the original call stands: no send queue, no library. What IS required is a
+return-code check with one retry after ~0.5s, and a length check before every
+send. A queue becomes worth revisiting only if a bulk "sync my whole list"
+feature is ever added, and embedding ChatThrottleLib then is an isolated change.
+
+Every message fits in a single 255-byte payload. No chunking, no serialisation
+library and no `ChatThrottleLib`. Pipe-delimited, version number second
 so the grammar can change later:
 
 ```
@@ -357,9 +377,10 @@ is exactly what the current 46-entry list is.
    findings that change the protocol: no legacy globals, a status-code return, and
    silent drops past ~9 messages in a burst.
 2. Transport, wire grammar, prefix registration, plus `/tsl debug comm`.
-   Now also needs: a send queue that paces messages, and a hard length check
-   before every send. Neither was in the original plan because the client was
-   assumed to reject what it actually accepts and discards.
+   Now also needs: `RegisterAddonMessagePrefix` compared `== 0`, a return-code
+   check on every send with one retry on a throttle result, and a hard length
+   check before transmitting, since oversize is truncated rather than refused.
+   No send queue — see the correction in the Transport section.
 3. `db.guild` storage, TTL expiry on login, and the Guild tab.
 4. **Ask the guild.** The smaller feature, and it proves transport and storage
    with no broadcast risk.
