@@ -536,7 +536,27 @@ is exactly what the current 46-entry list is.
    is the call most worth revisiting if asks come back emptier than expected.
    Still unproven: a real guildmate answering. Only self-echo and injected
    replies have been exercised.
-5. **Alerts** — proof of contact, the cap, the toast, copy-to-my-list.
+5. ~~**Alerts** — proof of contact, the cap, the toast, copy-to-my-list.~~
+   **Done 2026-11-30 — `TheShtList_Alert.lua`.** Verified across two clients,
+   two accounts on one machine in the same guild: proof of contact **allowing**
+   (after a dev-only fabricated run), the alert sent, received on another
+   client, validated, stored with attribution and the place name, and rendered
+   with a bare colon rather than "answered:" — so `src` survives the wire and an
+   alert does not read like a solicited answer. Then `/tsl untell` removed the
+   stored claim from the other client's Guild tab, which is the promise the
+   opt-in dialog makes in as many words.
+
+   The subject does not need to be online, only the sender and receiver — so
+   alerting about a character and then logging a *different* character on that
+   account reaches the full stored-claim path with two accounts. That is how
+   this was tested, and it is better than the three-characters-in-a-dungeon plan
+   it replaced.
+
+   **Still never seen crossing clients: `Q` and `R`.** Ask the guild has been
+   exercised by self-echo and by replies injected at the handler, and its
+   transport and storage are the same code the alert path just proved on real
+   traffic — but the Q/R exchange itself has not been observed between two
+   clients. The remaining risk is small and it is not zero.
 6. ~~Disputed-claim detection.~~ **Done 2026-11-30.** Verified in game with a
    seeded mutual pair: 6 players / 7 claims / 2 disputed, both marked in the
    Guild tab with the other five unmarked, the tooltip naming who flagged back,
