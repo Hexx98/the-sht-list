@@ -166,10 +166,20 @@ encoding one rather than adding up estimates — all 16 tags, a 19-character nam
 255 bytes, 57 spare**. The headroom claim below holds, but with silent truncation
 as the failure mode it needs a hard guard, not just headroom.
 
-**Still unproven:** nobody else was running the addon, so what is confirmed is a
-server round trip to ourselves, not that a guild mate receives it. The ~390ms
-latency is strong evidence of a real round trip (a local echo would be ~0ms), but
-delivery to another character needs a second client before Alerts are built.
+**Cross-client delivery: PROVEN 2026-11-30.** Everything up to this point was
+self-echo or messages injected at the handler, and the ~390ms latency was only
+strong evidence rather than proof — a local echo would have been ~0ms, but that
+is an inference, not an observation. Two accounts on one machine, both characters
+in the same guild, confirmed it directly: a `ping` sent from one client arrived
+at the other, decoded, and dispatched to its handler with the sender's name
+attached and no self flag.
+
+Two accounts on one machine turned out to be better than two machines for this.
+`Interface/AddOns` is per-install, so both clients run the same junction to
+source — a source edit plus `/reload` on each is the whole iteration loop, with
+no packaging step. SavedVariables are per account, so the two have genuinely
+separate lists, opt-ins and mute lists. What it cannot test is version skew,
+since both clients necessarily run identical code.
 
 ### The drop is NOT silent — re-measured 2026-11-30, harness v0.2.0
 
