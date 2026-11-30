@@ -250,7 +250,7 @@ Two consequences for the build:
    when the client reports the throttle per message. Check the result; on
    `AddonMessageThrottle` retry once after ~0.5s. The per-burst allowance
    measured around 10 messages, and nothing here sends in bursts anyway —
-   `ALERT_CAP` is 3 a day, sent one at a time, a guildmate answers at most once
+   `ALERT_CAP` is 10 a day, sent one at a time, a guildmate answers at most once
    per nonce, a retraction is one message.
 2. **Do not retry blindly.** `NotInGuild` (10) and `InvalidPrefix` (1) are
    permanent; retrying them is a loop. Only the throttle codes are worth a second
@@ -309,8 +309,18 @@ GUID is ~20 characters, so even a long tag list leaves headroom.
 
 **Sending.** After a run, the existing rate prompt gains a "tell the guild"
 checkbox, available only for bad tags and only while proof of contact holds.
-Capped at `ALERT_CAP` per day (proposed: 3), which makes an alert a scarce
-signal rather than a feed and bounds how much damage one bad evening does.
+Capped at `ALERT_CAP` per day (**10**, raised from the proposed 3 on
+2026-11-30), which keeps an alert a scarce signal rather than a feed and bounds
+how much damage one bad evening does.
+
+Three turned out to be too tight for a heavy dungeon session — a cap that blocks
+honest use fails exactly when the feature matters. The trade: at 3 the cap was
+also doing the noise control, and at 10 the receiver's side carries that instead,
+through mute and the TTL. Fine with a handful of active sharers in a 156-person
+guild; not fine if sharing ever went guild-wide, at which point 10 each is a feed.
+Worth watching rather than worth pre-empting. A side benefit: at 3, "retracting
+does not refund the cap" was a real penalty, and at 10 it is barely one, so
+retraction becomes something people will actually use.
 
 **Receiving.** Shown once — chat line, or toast if `banner` is on:
 
@@ -515,8 +525,8 @@ is exactly what the current 46-entry list is.
    as reputation rather than a hit list, a genuine counterweight. But it doubles
    traffic and dilutes the alert's scarcity. Leaning yes, with good-tag alerts
    not counting against `ALERT_CAP`.
-3. **Window and cap values.** 3/day is still a guess; the window was raised from
-   2 to 4 hours on 2026-11-30 (see Proof of contact). Worth an evening of
+3. **Window and cap values.** Both were revised on 2026-11-30 from real use:
+   the window from 2 to 4 hours, the cap from 3 to 10 a day. Still worth an evening of
    real use before fixing them. Note that the alert window and the TTL are
    unrelated knobs and should not be tuned together: the window is how fresh an
    encounter must be to broadcast at all, the TTL is how long the guild

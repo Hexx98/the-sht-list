@@ -1,7 +1,7 @@
 -- The Sh*t List -- Alerts. DESIGN.md step 5, the last one and the one that matters.
 --
 -- After a bad run you can tell the guild about one player. It costs you one of
--- three a day, it only works for someone you actually just grouped with, and it
+-- ten a day, it only works for someone you actually just grouped with, and it
 -- carries your name. Receivers get it once, in a toast they can dismiss, mute or
 -- act on; it lands in db.guild like any other claim and ages out.
 --
@@ -40,7 +40,12 @@ local ADDON, ns = ...
 -- recent it was. A longer window makes that MORE likely to be what stops you,
 -- not less -- see DESIGN.md.
 local ALERT_WINDOW  = 4 * 3600
-local ALERT_CAP     = 3           -- per day, account-wide
+-- 10 a day, up from the design's proposed 3. Three is too tight for a heavy
+-- dungeon session: a cap that blocks honest use fails exactly when the feature
+-- matters. At 3 the cap was also doing the noise control; at 10 the RECEIVER's
+-- side carries that instead -- mute and the TTL -- which is fine with a handful
+-- of active sharers and would not be if sharing went guild-wide. Worth watching.
+local ALERT_CAP     = 10          -- per day, account-wide
 local RECV_SLACK    = 24 * 3600   -- receiver-side sanity window on runAt
 local TOAST_SECONDS = 30
 

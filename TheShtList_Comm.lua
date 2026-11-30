@@ -41,7 +41,7 @@ local RETRY_AFTER = 0.5
 local LOG_MAX   = 30
 
 -- A circuit breaker, not a throttle. Nothing in the design sends more than a
--- couple of messages at a time (ALERT_CAP is 3 a day), so hitting this means a
+-- couple of messages at a time (ALERT_CAP is 10 a day), so hitting this means a
 -- bug has started looping -- and the blast radius of that bug is every guild
 -- member's chat. Refusing loudly beats spamming 156 people.
 local SEND_BUDGET, SEND_WINDOW = 20, 60

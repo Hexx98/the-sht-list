@@ -272,7 +272,7 @@ function refreshSettings()
     p.shareAlerts.desc:SetText(sending
         and ((ns.alert and ("%d of %d left today. Only players you grouped with in the last %d hours, only bad tags, and your name goes with it.")
              :format(ns.alert.remaining(), ns.alert.ALERT_CAP, ns.alert.ALERT_WINDOW / 3600)) or "On.")
-        or "Off. Nobody hears about your bad runs unless you turn this on, and even then it's three a day.")
+        or ("Off. Nobody hears about your bad runs unless you turn this on, and even then it's %d a day."):format(ns.alert and ns.alert.ALERT_CAP or 10))
     p.shareAlerts:SetSelected(sending)
 
     local receiving = ns.sharing.canReceive()
