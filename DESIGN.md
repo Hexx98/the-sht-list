@@ -155,7 +155,7 @@ SavedVariables. **Guild addon messages work.** What the measurements change:
 | Sender arrives as **`"Hexx Xx"`** — first name, the surname separator, surname. No `-Realm` | Identical to `displayName()`. But it is a NAME, not a GUID: see the caveat below |
 | **You receive your own messages** (`heardSelf` on every one) | Must drop own sends. Free delivery confirmation if wanted |
 | **Oversize is silently TRUNCATED at 255, not rejected.** 256, 300 and 500 bytes all returned success and arrived as exactly 255 | The client will not tell us. The sender must length-check before transmitting, and the receiver must reject a message whose field count is short |
-| **Burst: 20 sent, only the first 9 arrived** | Eleven were dropped. "All reported success" was WRONG — see the correction below |
+| **Burst: 20 sent, 10 arrived** | The other 10 returned `AddonMessageThrottle`. The client reports every drop — see below |
 
 Byte budget re-checked against the real grammar rather than assumed: a GUID is
 exactly 20 characters here, the longest tag id is 8, all 16 tags with commas is
@@ -168,26 +168,49 @@ server round trip to ourselves, not that a guild mate receives it. The ~390ms
 latency is strong evidence of a real round trip (a local echo would be ~0ms), but
 delivery to another character needs a second client before Alerts are built.
 
-**Correction, same day.** The first reading of the burst result said it killed
-"no `ChatThrottleLib` dependency". It does not, on two counts.
+### The drop is NOT silent — re-measured 2026-11-30, harness v0.2.0
 
-1. The harness never looked at what `SendAddonMessage` RETURNED. v0.1.0 called it
-   through a helper that handed back `(ok, firstValue)` and then stored the value
-   only when `pcall` had failed, so a throttle code reported by the client was
-   captured and discarded. ChatThrottleLib v32 — the copy Plater bundles — reads
-   that return as `Enum.SendAddonMessageResult` and handles
-   `AddonMessageThrottle` (3) by parking the queue and retrying after 0.35s,
-   which is strong reason to think this client does report the throttle. Being
-   re-measured with harness v0.2.0.
-2. Decisive regardless of 1: **nothing in this design sends in bursts.** Alerts
-   are capped at `ALERT_CAP` (3) per day and sent one at a time after a run, a
-   guildmate answers at most once per nonce, and a retraction is one message.
-   Twenty messages in a frame is roughly seven times anything the feature does.
+The first reading of the burst result claimed eleven messages "vanished with no
+error". That was an artefact of the harness, which recorded only whether `pcall`
+raised and discarded `SendAddonMessage`'s own return value. Re-measured properly:
 
-So the original call stands: no send queue, no library. What IS required is a
-return-code check with one retry after ~0.5s, and a length check before every
-send. A queue becomes worth revisiting only if a bulk "sync my whole list"
-feature is ever added, and embedding ChatThrottleLib then is an isolated change.
+- `Enum.SendAddonMessageResult` **exists on this client**, all 13 members:
+  `Success` 0, `InvalidPrefix` 1, `InvalidMessage` 2, `AddonMessageThrottle` 3,
+  `InvalidChatType` 4, `NotInGroup` 5, `TargetRequired` 6, `InvalidChannel` 7,
+  `ChannelThrottle` 8, `GeneralError` 9, `NotInGuild` 10,
+  `AddOnMessageLockdown` 11, `TargetOffline` 12.
+- `SendAddonMessage` returns **exactly one value**: that code.
+- A burst of 20 returned **10 × `Success` and 10 × `AddonMessageThrottle`**.
+  **10 arrived, 0 unaccounted for.** Every send that returned `Success` was
+  delivered; every send that was dropped said so.
+
+So the return code is an exact delivery predictor, not a hint. A sender always
+knows whether its claim landed — which matters well beyond throttling, because
+"did my retraction reach the guild?" is answerable.
+
+Two consequences for the build:
+
+1. **No send queue and no `ChatThrottleLib`.** The original decision stands, now
+   for a better reason than volume alone: there is nothing to pace blindly around
+   when the client reports the throttle per message. Check the result; on
+   `AddonMessageThrottle` retry once after ~0.5s. The per-burst allowance
+   measured around 10 messages, and nothing here sends in bursts anyway —
+   `ALERT_CAP` is 3 a day, sent one at a time, a guildmate answers at most once
+   per nonce, a retraction is one message.
+2. **Do not retry blindly.** `NotInGuild` (10) and `InvalidPrefix` (1) are
+   permanent; retrying them is a loop. Only the throttle codes are worth a second
+   attempt.
+
+Registration returns a code from a different set — `0` for a good prefix but `2`
+for a 17-character one, which is `InvalidMessage` in the enum above and clearly
+is not what it means. Do not map registration's return through this enum; just
+require `== 0`.
+
+**Still open (does not block step 2):** whether an oversize payload returns
+`InvalidMessage` or returns `Success` and truncates. v0.1.0 discarded the code for
+those sends. A length check before transmitting and a field-count check on
+receipt are required either way, so this only affects how loudly the sender can
+complain.
 
 Every message fits in a single 255-byte payload. No chunking, no serialisation
 library and no `ChatThrottleLib`. Pipe-delimited, version number second
@@ -374,8 +397,9 @@ is exactly what the current 46-entry list is.
 
 1. ~~Pre-flight: verify `C_ChatInfo` and guild addon messages on interface 16001.~~
    **Done 2026-11-30 — transport works.** See the Transport section for the three
-   findings that change the protocol: no legacy globals, a status-code return, and
-   silent drops past ~9 messages in a burst.
+   findings that change the protocol: no legacy globals, a status-code return from
+   both registration and every send, and a ~10-message burst allowance that the
+   client reports hitting rather than dropping silently.
 2. Transport, wire grammar, prefix registration, plus `/tsl debug comm`.
    Now also needs: `RegisterAddonMessagePrefix` compared `== 0`, a return-code
    check on every send with one retry on a throttle result, and a hard length
