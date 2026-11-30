@@ -136,12 +136,28 @@ local function counts(e)
     return good, bad
 end
 
+-- Tags and thumbs on one scale: a good tag and a thumbs up are each worth +1, a bad tag
+-- and a thumbs down each -1. verdict() and score() BOTH go through here, so a row's
+-- colour and its position in a best/worst sort can never contradict each other -- which
+-- they could if the sort had its own formula.
+local function weigh(e)
+    local goodTags, badTags = counts(e)
+    return goodTags + (e.up or 0), badTags + (e.down or 0)
+end
+
+-- Net rating: positive is good, negative is bad, 0 is either untouched or exactly even.
+-- Only the list window's best/worst sorts use it; nothing is displayed as a number, so
+-- this is deliberately not shown to the player anywhere.
+local function score(e)
+    local good, bad = weigh(e)
+    return good - bad
+end
+
 -- "bad" / "good" / "mixed" / "note". Tags and thumbs both count; when someone has some
 -- of each, whichever side is ahead by 2+ wins (so "gave them a second chance, they blew
 -- it again" tips them to bad, and one off night doesn't sink a proven player).
 local function verdict(e)
-    local goodTags, badTags = counts(e)
-    local good, bad = goodTags + (e.up or 0), badTags + (e.down or 0)
+    local good, bad = weigh(e)
     if bad > 0 and good == 0 then return "bad" end
     if good > 0 and bad == 0 then return "good" end
     if good > 0 and bad > 0 then
@@ -1024,7 +1040,7 @@ ns.TAGS, ns.TAG_BY_ID, ns.VERDICT_COLOR = TAGS, TAG_BY_ID, VERDICT_COLOR
 ns.RED, ns.GREEN, ns.YELLOW, ns.GREY = RED, GREEN, YELLOW, GREY
 ns.color, ns.say, ns.isActive, ns.verdict, ns.describe = color, say, isActive, verdict, describe
 ns.classColored, ns.displayName, ns.populateRatingMenu = classColored, displayName, populateRatingMenu
-ns.castVote, ns.tally = castVote, tally
+ns.castVote, ns.tally, ns.score = castVote, tally, score
 ns.loadFailed = function() return loadFailed, markedCount end
 ns.entryCount = function() return entryCount() end
 ns.entryFor = function(snap, create) return entryFor(snap, create) end

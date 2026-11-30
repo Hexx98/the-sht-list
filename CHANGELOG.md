@@ -6,7 +6,14 @@ Versions before 1.0.0 were development builds and were never published; they are
 kept here for the record. Dates are the date the work landed, except 1.0.0, which
 is the date it went up on CurseForge.
 
-## [1.1.0] — 2026-11-29
+## [1.1.0] — 2026-11-30
+
+### Added
+
+- **Sort the list by rating**, worst first or best first. The sort button now cycles
+  Name → Last grouped → Recently rated → Worst first → Best first. The order uses the
+  same good-minus-bad sum that decides a player's colour, so the list can never put a
+  red name above a green one.
 
 ### Fixed
 
@@ -23,6 +30,9 @@ is the date it went up on CurseForge.
   even though the first and last names are stored separately.
 - `/tsl remove` takes either form, so `Adven-Turer` still works if that's what
   you're used to typing.
+- Every sort falls back to the full name, first and last, when two entries are
+  otherwise equal. Two characters sharing a first name used to come out in an
+  arbitrary order.
 
 ### Notes
 

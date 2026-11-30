@@ -11,11 +11,19 @@ local rows = {}
 local offset = 0
 local filter = nil       -- nil = all, or "bad" / "good" / "mixed" / "note"
 local search = ""
-local sortMode = "name"  -- "name" / "seen" / "rated"
+local sortMode = "name"  -- "name" / "seen" / "rated" / "worst" / "best"
 local results = {}
 
-local SORT_LABEL = { name = "Sort: Name", seen = "Sort: Last grouped", rated = "Sort: Recently rated" }
-local SORT_NEXT = { name = "seen", seen = "rated", rated = "name" }
+-- "worst" comes before "best" in the cycle: this is a list of people you'd rather not
+-- group with again, so the bad end is the one you reach for.
+local SORT_LABEL = {
+    name  = "Sort: Name",
+    seen  = "Sort: Last grouped",
+    rated = "Sort: Recently rated",
+    worst = "Sort: Worst first",
+    best  = "Sort: Best first",
+}
+local SORT_NEXT = { name = "seen", seen = "rated", rated = "worst", worst = "best", best = "name" }
 
 local BACKDROP = {
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -56,8 +64,19 @@ local function collect()
             return (a.e.lastSeen or 0) > (b.e.lastSeen or 0)
         elseif sortMode == "rated" and (a.e.updated or 0) ~= (b.e.updated or 0) then
             return (a.e.updated or 0) > (b.e.updated or 0)
+        elseif sortMode == "worst" or sortMode == "best" then
+            -- ns.score is the same good-minus-bad sum verdict() uses, so the order here
+            -- always agrees with the colour on the row.
+            local sa, sb = ns.score(a.e), ns.score(b.e)
+            if sa ~= sb then
+                if sortMode == "worst" then return sa < sb end
+                return sa > sb
+            end
         end
-        return (a.e.name or ""):lower() < (b.e.name or ""):lower()
+        -- Name is the tiebreak in every mode. displayName, not e.name, so two characters
+        -- who share a first name fall through to their last name rather than landing in
+        -- whatever order table.sort happened to leave them in.
+        return ns.displayName(a.e):lower() < ns.displayName(b.e):lower()
     end)
 end
 
