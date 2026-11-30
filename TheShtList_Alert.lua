@@ -481,6 +481,10 @@ ns.comm.on("X", onRetract)
 
 -- ---------------------------------------------------------------- debug
 
+-- One string, printed by `status` and by the unknown-subcommand fallback below,
+-- so the two can never disagree about what exists.
+local USAGE = "/tsl debug alert [status | proof | fakerun <name> [world] | forgetruns | faketoast | fakealert | cap]"
+
 function alert.debug(arg)
     local what, rest = strtrim(arg or ""):match("^(%S*)%s*(.-)$")
     what = (what or ""):lower()
@@ -509,7 +513,7 @@ function alert.debug(arg)
         if not live and #hist == 0 then
             say("  no run recorded on this character - proof of contact will refuse everything")
         end
-        say("/tsl debug alert [status | proof | fakerun <name> [world] | forgetruns | faketoast | fakealert | cap]")
+        say(USAGE)
 
     elseif what == "proof" then
         -- Checks proof of contact against everyone in the current/last run, so
@@ -653,5 +657,17 @@ function alert.debug(arg)
             say(("daily alert count set to %d - sending should now refuse. 'cap reset' puts it back.")
                 :format(ALERT_CAP))
         end
+
+    else
+        -- This branch was missing, and it cost a testing session. An unknown
+        -- subcommand fell through every elseif and did nothing AT ALL -- no
+        -- error, no output -- so typing a command from a build that wasn't
+        -- loaded yet was indistinguishable from the command running and failing
+        -- to do its job. The other four debug surfaces all had this; only alerts
+        -- did not. Silence is a fine answer on the wire and a terrible one at a
+        -- prompt.
+        say("don't know '" .. ns.color(ns.YELLOW, tostring(what)) .. "'."
+            .. ns.color(ns.GREY, " If you just updated the addon, /reload first."))
+        say(USAGE)
     end
 end
