@@ -785,9 +785,25 @@ project description gained a sharing section and the two missing sort modes, and
 `releases/TheShtList-1.2.0.zip` is built and layout-checked (16 files, no
 `DESIGN.md`, TOC inside reads `1.2.0` so the dev gate ships closed).
 
-Left to do, and both are Rob's: upload the zip to CurseForge and paste the
-description and changelog, then bump the TOC to a `-dev` version again so the
-source build is a dev build and the testing commands come back.
+**Published to CurseForge 2026-11-30.** The TOC is back to `1.2.1-dev1` so the
+source build is a dev build again and the testing commands are available.
+
+Guild sharing is therefore live, in the hands of people who are not us, with
+every sending-side rule enforced on their clients: proof of contact, the 4-hour
+window, the 10-a-day cap, bad tags only, role tags needing a dungeon,
+attribution, and the confirmation before anything goes. What is not enforceable
+there is unchanged and still stated honestly in the abuse model — retention on
+someone else's machine, spite-flagging a real encounter, and dispute poisoning.
+
+Worth watching now that it is real, in rough order of likelihood:
+
+- **The cap at 10.** Raised from 3 on reasoning, not evidence. At 10 the
+  receiver's side carries the noise control, which is fine with a handful of
+  active sharers and not fine if sharing goes guild-wide.
+- **Dispute poisoning**, which the subject being told instantly makes as easy as
+  it can be. Still only mitigated by both claims staying visible.
+- **`guildTTL` set to "never"** becoming the norm, which would quietly turn an
+  expiring advisory record into a permanent one.
 
 ### Testing commands are gated to dev builds, 2026-11-30
 
