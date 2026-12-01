@@ -6,18 +6,50 @@ Versions before 1.0.0 were development builds and were never published; they are
 kept here for the record. Dates are the date the work landed, except 1.0.0, which
 is the date it went up on CurseForge.
 
-## [Unreleased]
+## [1.2.0] — 2026-11-30
 
-Guild sharing is being built: transport, the guild list with its own tab and
-expiry, Ask the guild, disputed-claim detection, the opt-in flow, and alerts.
-It will ship together with the surname and sorting work below.
+There was a 1.1.0 with the last-name and sorting work in it. It was finished and
+packaged but never published, because releasing it and guild sharing back to back
+made less sense than releasing them together, so it is folded in here.
 
-Also in this version, and visible outside guild sharing:
+### Added
 
+- **Share with your guild — and it is off until you turn it on.** Two separate
+  things, both opt-in, neither of them automatic:
+  - **Ask the guild about one player.** Target someone you are about to group
+    with and ask. Any guildmate who has them rated *and* has chosen to answer
+    replies with their tags, under their own name. Answering starts off.
+  - **Tell the guild after a bad run.** One player, bad tags only, ten a day, and
+    only about someone you actually grouped with in the last four hours. Sending
+    starts off too.
+- **A Guild tab for what other people send you.** One row per claim, with who
+  said it and when. It never touches your own list and never fires your
+  group-join warning — only your own ratings do that. Claims expire after six
+  months by default, and you can set one month, three, a year, or never.
+- **Mute anyone** whose claims you would rather not see, in Settings.
+- **A Settings tab** in `/tsl` for all of the above.
+- **Sort the list by rating**, worst first or best first. The sort button now
+  cycles Name → Last grouped → Recently rated → Worst first → Best first. The
+  order uses the same good-minus-bad sum that decides a player's colour, so the
+  list can never put a red name above a green one.
+
+### Fixed
+
+- **Last names now read the way the game writes them.** Forever characters have a
+  first name and a last name, and the addon was joining the two with a hyphen —
+  the way other WoW clients tack on a realm — so "Adven Turer" showed up as
+  "Adven-Turer". Names now use the client's own surname separator everywhere one
+  appears: warnings, the list window, tooltips, the group finder, the end-of-run
+  window and chat messages.
 - **Your last few runs are remembered instead of just the last one.** Walking out
   of a dungeon into a quest group used to overwrite the dungeon, so telling the
   guild about the group you had just finished with stopped working as soon as
   anything else happened.
+
+### Changed
+
+- Searching the list window matches a whole name, so "Adven Turer" finds someone
+  even though the first and last names are stored separately.
 - **Open-world groups count as runs**, so a ninja looter at a rare spawn or in a
   group quest can be reported like one in a dungeon. Tags about how someone
   played their role — bad tank, bad healer, terrible damage, pulls everything —
@@ -25,39 +57,25 @@ Also in this version, and visible outside guild sharing:
   count: nobody chose to be in one together.
 - **The end-of-run rating window is unchanged**: still dungeons and raids only,
   still ten minutes, and `/tsl rate` still ignores a run too short for it.
-- **Telling the guild now asks first.** The confirmation says which of your tags
-  are going and which are staying behind, and — if the player is in your guild —
-  that they will see it too, with your name on it. An alert reaches every guild
-  member running the addon and there is no way to leave one of them out, so the
-  person being reported was always going to find out. Now you know that before
-  you send, not after.
+- **Telling the guild asks first.** The confirmation says which of your tags are
+  going and which are staying behind, and — if the player is in your guild — that
+  they will see it too, with your name on it. An alert reaches every guild member
+  running the addon and there is no way to leave one of them out, so the person
+  being reported was always going to find out. Now you know that before you send,
+  not after.
 
-The 1.1.0 section below was finished and packaged but **never published** —
-the decision was to release both features in one go rather than back-to-back,
-so it becomes part of the next version rather than a release of its own.
+### Notes on what sharing does and does not do
 
-## [1.1.0 — unreleased] — finished 2026-11-30
-
-### Added
-
-- **Sort the list by rating**, worst first or best first. The sort button now cycles
-  Name → Last grouped → Recently rated → Worst first → Best first. The order uses the
-  same good-minus-bad sum that decides a player's colour, so the list can never put a
-  red name above a green one.
-
-### Fixed
-
-- **Last names now read the way the game writes them.** Forever characters have a
-  first name and a last name, and the addon was joining the two with a hyphen — the
-  way other WoW clients tack on a realm — so "Adven Turer" showed up as
-  "Adven-Turer". Names now use the client's own surname separator everywhere one
-  appears: warnings, the list window, tooltips, the group finder, the end-of-run
-  window and chat messages.
-
-### Changed
-
-- Searching the list window matches a whole name, so "Adven Turer" finds someone
-  even though the first and last names are stored separately.
+- **Your notes and your thumbs never leave your machine.** The messages the addon
+  sends have no room for them. Tag names and a character name, nothing else.
+- **Nothing is merged into your list.** Someone else's claim stays theirs, in the
+  Guild tab, unless you click "copy to my list" yourself.
+- **Every claim carries the sender's name.** There are no anonymous claims.
+- **You can take an alert back** with `/tsl untell`, and it disappears for
+  everyone online.
+- **The honest limit:** expiry is the recipient's setting, in an addon anyone can
+  edit. It makes the decent behaviour the easy behaviour; it is not a guarantee.
+  What you send, you have sent.
 - `/tsl remove` takes either form, so `Adven-Turer` still works if that's what
   you're used to typing.
 - Every sort falls back to the full name, first and last, when two entries are

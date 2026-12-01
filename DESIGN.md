@@ -779,15 +779,15 @@ back out of the saved file, not just modelled), an open-world group recorded as 
 run, a loot tag travelling from one, a role tag refused from one, the role tag
 being dropped from a send that carried both, and the send confirmation.
 
-Remaining before a combined 1.2.0 goes to CurseForge:
+Release prep done 2026-11-30: TOC at `1.2.0`, `CHANGELOG.md` and the CurseForge
+paste copy both carry a single 1.2.0 section with 1.1.0 folded into it, the
+project description gained a sharing section and the two missing sort modes, and
+`releases/TheShtList-1.2.0.zip` is built and layout-checked (16 files, no
+`DESIGN.md`, TOC inside reads `1.2.0` so the dev gate ships closed).
 
-- the TOC is still `1.2.0-dev1`, and `package.ps1` now refuses to build a zip
-  until that is a release version — which is the point, since the dev gate below
-  reads that same string;
-- the CurseForge project description still describes three sort modes, not five;
-- `changelog-the-sht-list.md` in the parent repo (the copy pasted into
-  CurseForge's box) still has the 1.1.0 section written as its own release, which
-  it no longer is.
+Left to do, and both are Rob's: upload the zip to CurseForge and paste the
+description and changelog, then bump the TOC to a `-dev` version again so the
+source build is a dev build and the testing commands come back.
 
 ### Testing commands are gated to dev builds, 2026-11-30
 
