@@ -380,6 +380,23 @@ Capped at `ALERT_CAP` per day (**10**, raised from the proposed 3 on
 2026-11-30), which keeps an alert a scarce signal rather than a feed and bounds
 how much damage one bad evening does.
 
+**Verified in game, 2026-11-30**, two accounts on one machine in the same guild:
+the dialog with both buttons, "what goes out" carrying only the loot tag, "what
+stays" carrying the role tag, that whole section *absent* when nothing is held
+back, Cancel costing nothing (checked against `status` either side of two
+cancels), and a real send dropping the count by exactly one with the subject's
+client reporting it.
+
+**Measured API fact, and the part of this change least likely to work:**
+`GetGuildRosterInfo(i)` on interface 16001 returns a name that matches what
+`ns.displayName` produces for a Forever character *including the surname*, so
+"Hexx Too" matched the roster directly. The dialog's guild line is therefore the
+precise wording ("X is in your guild, so they will see this too") rather than
+either fallback. The roster is not loaded until something asks for it, so
+`inMyGuild` returns true/false/**nil** and requests it on nil rather than
+guessing; the nil wording exists because the first alert of a session can hit
+it.
+
 Three turned out to be too tight for a heavy dungeon session — a cap that blocks
 honest use fails exactly when the feature matters. The trade: at 3 the cap was
 also doing the noise control, and at 10 the receiver's side carries that instead,
@@ -756,7 +773,63 @@ The last open item from the build order, `Q`/`R` crossing clients, was closed
 the same day — see step 4. Nothing in the wire grammar is now unproven between
 two real clients.
 
-Remaining before a combined 1.2.0 goes to CurseForge: the open-world and run-
-history work has not been tested in game yet, the TOC is still `1.2.0-dev1`, and
-the CurseForge project description still describes three sort modes rather than
-five.
+All of it is now verified in game (2026-11-30), including the pieces that could
+only be checked with two clients: the run-history migration off `lastRun` (read
+back out of the saved file, not just modelled), an open-world group recorded as a
+run, a loot tag travelling from one, a role tag refused from one, the role tag
+being dropped from a send that carried both, and the send confirmation.
+
+Remaining before a combined 1.2.0 goes to CurseForge:
+
+- the TOC is still `1.2.0-dev1`, and `package.ps1` now refuses to build a zip
+  until that is a release version — which is the point, since the dev gate below
+  reads that same string;
+- the CurseForge project description still describes three sort modes, not five;
+- `changelog-the-sht-list.md` in the parent repo (the copy pasted into
+  CurseForge's box) still has the 1.1.0 section written as its own release, which
+  it no longer is.
+
+### Testing commands are gated to dev builds, 2026-11-30
+
+Twenty-two debug subcommands exist across the five modules. Sixteen of them send
+real messages on the guild channel, fabricate claims, runs or toasts in someone's
+stores, or destroy state — none of which belongs in a published build. They were
+**gated rather than deleted**, because `comm selftest` is 45 assertions running
+against the real client and is the only test here that is not a Python model of
+it; delete it and the next change to the wire grammar ships untested.
+
+The gate is a **whitelist per module**, which is the point: anything not named
+safe is dev-only, so a subcommand added later is closed by accident rather than
+shipped by accident. Six are safe, and "safe" means strictly read-only — sends
+nothing, writes nothing, fabricates nothing:
+
+| Module | Open in a release |
+|---|---|
+| `comm` | `selftest`, `log`, `oversize` (encode only, nothing transmitted) |
+| `guild` | `check` (the integrity walk) |
+| `sharing` | none — every one of them mutates consent, and Settings exposes it properly |
+| `ask` | none — all four either put a real Q/R on the channel or flip consent |
+| `alert` | `status`, `proof` |
+
+Those six stay because they are how a user's bug report gets diagnosed. `alert
+status` caught a stale client twice in one afternoon.
+
+`isDev()` is one definition, reading `-dev` out of the TOC Version, and
+`fakerun` keeps a second explicit check through it — not redundancy for its own
+sake, but because that command forges the control the whole feature rests on and
+a second gate on exactly that is cheap.
+
+**The gate's weak point is the release process, not the code.** It depends on the
+Version string, so packaging a `-dev` TOC would publish every testing command
+enabled, and the addon cannot tell "I am a dev build" from "someone shipped a dev
+build". `package.ps1` therefore refuses a `-dev` version outright, with
+`-AllowDev` for the deliberate case of handing a test build to another machine.
+Verified both ways.
+
+A note on how two of these sessions were lost: a debug command typed into a
+client that had not reloaded the build it belongs to was indistinguishable from
+a command that ran and did nothing — once because `alert.debug` had no final
+`else` (silent on an unknown subcommand), once because with two clients open only
+one was reloaded. Both are fixed, the second by `/tsl debug alert status` probing
+for the objects themselves (`run-history`, `world-runs`, `send-confirm`) rather
+than printing a version the TOC repeats across every build of a feature.

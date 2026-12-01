@@ -515,9 +515,14 @@ function guild.seed()
     return n
 end
 
+-- check is the integrity walk and reads only. seed fabricates claims, clear and
+-- expire destroy them, ttl changes a real setting that Settings already exposes.
+local SAFE = { [""] = true, check = true }
+
 function guild.debug(arg)
     local say = ns.say or print
-    local what = (arg or ""):lower():match("^(%S*)")
+    local what = (arg or ""):lower():match("^(%S*)") or ""
+    if not (ns.debugGate and ns.debugGate("guild", what, SAFE)) then return end
 
     if what == "seed" then
         local n = guild.seed()

@@ -341,6 +341,33 @@ local function version()
     return tostring(v or "?")
 end
 
+-- A -dev build is the one running from source. Everything that sends real guild
+-- traffic, fabricates data in someone's stores or destroys state is gated to it.
+local function isDev()
+    return version():find("-dev", 1, true) ~= nil
+end
+
+-- The gate is a WHITELIST, which is the whole point: anything not named safe is
+-- dev-only, so a subcommand added later is closed by accident rather than
+-- shipped by accident. "Safe" means strictly read-only -- sends nothing, writes
+-- nothing, fabricates nothing -- and those stay in release builds because they
+-- are how a user's bug report gets diagnosed. /tsl debug alert status caught a
+-- stale client twice in one afternoon; that is the job.
+local function debugGate(module, what, safe)
+    if safe[what] or isDev() then return true end
+    local names = {}
+    for k in pairs(safe) do if k ~= "" then names[#names + 1] = k end end
+    table.sort(names)
+    -- Covers both cases without a second hand-maintained list of every known
+    -- subcommand, which would drift the way a version counter would.
+    say(color(YELLOW, "'" .. tostring(what) .. "'") .. " isn't available in this build ("
+        .. version() .. ") - it's a testing command, or a typo.")
+    say(color(GREY, #names > 0
+        and ("  here, /tsl debug " .. module .. " offers: " .. table.concat(names, ", "))
+        or  ("  /tsl debug " .. module .. " has nothing available in a release build.")))
+    return false
+end
+
 local function whereAmI()
     local name, itype = GetInstanceInfo()
     if itype and itype ~= "none" and name then return name end
@@ -1190,7 +1217,9 @@ SlashCmdList.THESHITLIST = function(msg)
             if ns.alert and ns.alert.debug then ns.alert.debug(more) else say("alert module didn't load.") end
         else
             say("running version " .. color("ffffffff", version())
-                .. color(GREY, "  - if that isn't the build you just saved, /reload this client"))
+                .. (isDev() and color(GREEN, "  - dev build, testing commands enabled")
+                             or color(GREY, "  - release build, testing commands disabled")))
+            say(color(GREY, "if that isn't the build you just saved, /reload this client"))
             say("/tsl debug comm | guild | ask | sharing | alert")
         end
     elseif cmd == "" or cmd == "show" then
@@ -1221,7 +1250,7 @@ ns.RED, ns.GREEN, ns.YELLOW, ns.GREY = RED, GREEN, YELLOW, GREY
 ns.color, ns.say, ns.isActive, ns.verdict, ns.describe = color, say, isActive, verdict, describe
 ns.classColored, ns.displayName, ns.populateRatingMenu = classColored, displayName, populateRatingMenu
 ns.castVote, ns.tally, ns.score = castVote, tally, score
-ns.version = version
+ns.version, ns.isDev, ns.debugGate = version, isDev, debugGate
 ns.loadFailed = function() return loadFailed, markedCount end
 ns.entryCount = function() return entryCount() end
 ns.entryFor = function(snap, create) return entryFor(snap, create) end

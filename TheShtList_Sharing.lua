@@ -205,9 +205,14 @@ end
 
 -- The mute list is set from the alert toast, which is step 5. Without a way to
 -- put something in it, the Settings tab's mute rows would ship untested.
+-- Every one of these mutates consent or the mute list, and Settings exposes all
+-- of it properly. Nothing here belongs in a release.
+local SAFE = { [""] = true }
+
 function sharing.debug(arg)
     local what, rest = strtrim(arg or ""):match("^(%S*)%s*(.-)$")
     what = (what or ""):lower()
+    if not (ns.debugGate and ns.debugGate("sharing", what, SAFE)) then return end
     local s = settings()
     if not s then return end
 

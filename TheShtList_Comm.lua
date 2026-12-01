@@ -478,8 +478,13 @@ local function status()
 end
 
 -- Called with everything after "/tsl debug comm".
+-- ping and gated put a real message on the guild channel; the rest only read or
+-- exercise encode(), so they ship.
+local SAFE = { [""] = true, selftest = true, log = true, oversize = true }
+
 function comm.debug(arg)
     local what = strtrim(arg or ""):lower():match("^(%S*)") or ""
+    if not (ns.debugGate and ns.debugGate("comm", what, SAFE)) then return end
     if what == "" then
         status()
     elseif what == "selftest" then

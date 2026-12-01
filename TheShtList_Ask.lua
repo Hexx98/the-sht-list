@@ -336,8 +336,14 @@ local function injectReplies()
     say(("injected 5 replies, %d accepted (expect 2 - duplicate, wrong nonce and unknown-tags are dropped)."):format(c))
 end
 
+-- fakeask, fakeout, fakeround and toast all put a real Q or R on the guild
+-- channel; fakereply injects claims; answerasks flips consent without the opt-in
+-- prompt. None of it ships.
+local SAFE = { [""] = true }
+
 function ask.debug(arg)
     local what = (arg or ""):lower():match("^(%S*)") or ""
+    if not (ns.debugGate and ns.debugGate("ask", what, SAFE)) then return end
 
     if what == "fakeask" then
         -- Pretend a guildmate asked about the first tagged player on My list.

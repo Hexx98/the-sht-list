@@ -611,9 +611,15 @@ ns.comm.on("X", onRetract)
 -- so the two can never disagree about what exists.
 local USAGE = "/tsl debug alert [status | proof | fakerun <name> [world] | forgetruns | faketoast | fakealert | cap]"
 
+-- status and proof read state and explain refusals -- the two worth having when
+-- someone reports that alerting will not let them. Everything else fabricates a
+-- run, a toast or a claim, or mangles the cap.
+local SAFE = { [""] = true, status = true, proof = true }
+
 function alert.debug(arg)
     local what, rest = strtrim(arg or ""):match("^(%S*)%s*(.-)$")
     what = (what or ""):lower()
+    if not (ns.debugGate and ns.debugGate("alert", what, SAFE)) then return end
     local a = store()
 
     if what == "status" or what == "" then
@@ -704,14 +710,13 @@ function alert.debug(arg)
         -- run, which is most of why the rule means anything. A shipped command
         -- that forges it for free lowers that from "can edit Lua" to "can type",
         -- and contradicts the reasoning the feature rests on.
-        local ver
-        if C_AddOns and C_AddOns.GetAddOnMetadata then
-            ver = C_AddOns.GetAddOnMetadata(ADDON, "Version")
-        elseif GetAddOnMetadata then
-            ver = GetAddOnMetadata(ADDON, "Version")
-        end
-        if not (type(ver) == "string" and ver:find("-dev", 1, true)) then
-            say(ns.color(ns.RED, "fakerun is dev-only.") .. " This build is " .. tostring(ver)
+-- The whitelist above already stops this in a release. Kept anyway, through the
+        -- shared definition of a dev build, because this is the one command whose
+        -- danger is specific rather than generic: it forges the control the whole
+        -- feature rests on, and a second gate on exactly that is cheap.
+        if not (ns.isDev and ns.isDev()) then
+            say(ns.color(ns.RED, "fakerun is dev-only.") .. " This build is "
+                .. (ns.version and ns.version() or "?")
                 .. "; it forges proof of contact, so it refuses to run in a release.")
             return
         end
