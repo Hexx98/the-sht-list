@@ -150,19 +150,35 @@ end
 local INSTANCE_ONLY = { baddps = true, badheal = true, badtank = true, pulls = true }
 alert.INSTANCE_ONLY = INSTANCE_ONLY
 
--- Returns the comma-separated ids that may travel from a run of this kind, how
--- many those are, and how many bad tags are held in total -- the third number is
--- what lets the refusal say "you only tagged them with things that need a dungeon"
--- instead of the flatly wrong "tag them with something bad first".
-local function badTagIds(e, kind)
-    local ids, held = {}, 0
+-- THE one place that decides what travels. Both the wire (badTagIds) and the
+-- confirmation the sender reads (buildConfirm) go through it, so the dialog
+-- cannot promise one thing and the message carry another -- which is exactly the
+-- bug a second walker would eventually introduce.
+--
+-- Returns: ids that go, their labels, and the labels held back.
+local function splitTags(e, kind)
+    local ids, going, held = {}, {}, {}
     for _, t in ipairs(ns.TAGS or {}) do
         if t.bad and e and e.tags and e.tags[t.id] then
-            held = held + 1
-            if kind == "instance" or not INSTANCE_ONLY[t.id] then ids[#ids + 1] = t.id end
+            if kind == "instance" or not INSTANCE_ONLY[t.id] then
+                ids[#ids + 1] = t.id
+                going[#going + 1] = t.text
+            else
+                held[#held + 1] = t.text
+            end
         end
     end
-    return table.concat(ids, ","), #ids, held
+    return ids, going, held
+end
+alert.splitTags = splitTags
+
+-- Comma-separated ids that may travel, how many those are, and how many bad tags
+-- are held in total -- the third number is what lets the refusal say "you only
+-- tagged them with things that need a dungeon" instead of the flatly wrong "tag
+-- them with something bad first".
+local function badTagIds(e, kind)
+    local ids, _, held = splitTags(e, kind)
+    return table.concat(ids, ","), #ids, #ids + #held
 end
 alert.badTagIds = badTagIds
 
@@ -202,14 +218,124 @@ function alert.eligible(guid)
     return true, nil, run
 end
 
+-- ---------------------------------------------------------------- the sender's warning
+
+-- An alert goes over the GUILD addon channel, which reaches every guild member
+-- running this addon. There is no way to send to the guild and leave one person
+-- out. So if the person you are flagging is in your guild, they get the bytes,
+-- and onAlert tells them plainly rather than hiding what landed on their own
+-- machine. That is defensible -- but only if the SENDER knows it before sending,
+-- which until now they did not. Flagging a guildmate was an ambush in both
+-- directions: they found out, and you had no idea they would.
+local rosterAsked = 0
+
+local function plain(v)
+    return v ~= nil and not (issecretvalue and issecretvalue(v))
+end
+
+-- true / false / nil, where nil honestly means "cannot tell". The roster is not
+-- loaded until something asks for it, so the first call of a session may well be
+-- the one that asks; the dialog words itself differently rather than guessing.
+local function inMyGuild(name)
+    if not (IsInGuild and IsInGuild()) then return false end
+    if type(name) ~= "string" or name == "" then return nil end
+
+    local n = GetNumGuildMembers and GetNumGuildMembers() or 0
+    if not n or n == 0 then
+        local now = GetTime and GetTime() or 0
+        if now - rosterAsked > 30 then
+            rosterAsked = now
+            if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster)
+            elseif GuildRoster then pcall(GuildRoster) end
+        end
+        return nil
+    end
+
+    local want = name:lower()
+    for i = 1, n do
+        local ok, full = pcall(GetGuildRosterInfo, i)
+        if ok and plain(full) and type(full) == "string" then
+            -- Forever roster names carry the surname; other clients append
+            -- "-Realm". Match the whole string or the part before either.
+            local first = full:match("^([^%-%s]+)") or full
+            if full:lower() == want or first:lower() == want then return true end
+        end
+    end
+    return false
+end
+
+local function bullet(list)
+    return "  " .. table.concat(list, "\n  ")
+end
+
+StaticPopupDialogs.THESHITLIST_ALERT_CONFIRM = {
+    text = "%s",
+    button1 = "Tell the guild",
+    button2 = CANCEL or "Cancel",
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    OnAccept = function(self, data)
+        if type(data) == "table" then alert.send(data, true) end
+    end,
+}
+
+local function buildConfirm(snap, run, going, held)
+    local who = ns.color(ns.YELLOW, snap.name or "?")
+    local lines = {
+        "|cffff5555The Sh*t List|r  -  tell the guild about " .. who .. "?",
+        "",
+        "|cffffd200What goes out|r",
+        bullet(going),
+    }
+
+    if #held > 0 then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "|cffffd200What stays on your machine|r"
+        lines[#lines + 1] = bullet(held)
+        lines[#lines + 1] = "Tags about how someone played their role only count from a"
+            .. " dungeon or raid, and " .. (run.where or "that group") .. " was an open-world group."
+    end
+
+    lines[#lines + 1] = ""
+    local known = inMyGuild(snap.name)
+    if known == true then
+        lines[#lines + 1] = "|cffff5555" .. (snap.name or "They") .. " is in your guild, so they will see this too|r,"
+            .. " including that it came from you. There is no way to tell the guild and leave them out."
+    elseif known == false then
+        lines[#lines + 1] = "They are not on your guild roster, so they will not see this."
+            .. " Everyone in your guild who uses the addon will."
+    else
+        lines[#lines + 1] = "|cffff5555If they are in your guild, they will see this too|r,"
+            .. " including that it came from you. (Couldn't read your guild roster to check.)"
+    end
+
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = ("Costs 1 of your %d alerts today. |cff9d9d9d/tsl untell|r takes it back"
+        .. " from everyone online."):format(ALERT_CAP)
+
+    return table.concat(lines, "\n")
+end
+
 -- ---------------------------------------------------------------- sending
 
-function alert.send(snap)
+-- confirmed = the user has read the dialog above and pressed the button. Every
+-- other caller gets the dialog, including a future one that forgets this exists:
+-- the default is the safe direction.
+function alert.send(snap, confirmed)
     if type(snap) ~= "table" or type(snap.guid) ~= "string" then return false end
     local guid = snap.guid
     local ok, why, run = alert.eligible(guid)
     if not ok then
         say("can't tell the guild: " .. tostring(why))
+        return false
+    end
+
+    if not confirmed then
+        -- Re-checked after the dialog too, deliberately: the cap, the window and
+        -- the tags can all change while it sits open.
+        local _, going, held = splitTags(ns.players and ns.players[guid], run.kind or "instance")
+        StaticPopup_Show("THESHITLIST_ALERT_CONFIRM", buildConfirm(snap, run, going, held), nil, snap)
         return false
     end
 

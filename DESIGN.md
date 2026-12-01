@@ -365,6 +365,17 @@ GUID is ~20 characters, so even a long tag list leaves headroom.
 
 **Sending.** After a run, the existing rate prompt gains a "tell the guild"
 checkbox, available only for bad tags and only while proof of contact holds.
+Nothing leaves until a confirmation dialog has been read and accepted: it names
+the tags that will travel, the tags being held back and why, whether the subject
+is on your guild roster and will therefore see it with your name on it, and the
+cost against the daily cap. `alert.send(snap)` shows that dialog; only
+`alert.send(snap, true)` transmits, so the safe direction is the default for any
+caller that forgets this exists.
+
+The dialog and the wire read **one walker** (`splitTags`), deliberately: a
+second one would eventually let the dialog promise one set of tags while the
+message carried another, which is the worst possible failure for a feature whose
+whole claim is that you know what you sent.
 Capped at `ALERT_CAP` per day (**10**, raised from the proposed 3 on
 2026-11-30), which keeps an alert a scarce signal rather than a feed and bounds
 how much damage one bad evening does.
@@ -546,6 +557,25 @@ recipient configures, which is why they carry the weight here.
   and flags you as a ninja. Proof of contact is satisfied. No addon can
   adjudicate a loot dispute, and disputed-claim detection only catches the
   symmetric case. This is the residual risk, and it is real.
+- **The subject of an intra-guild alert always finds out, immediately, and who
+  sent it.** Found in testing 2026-11-30, and the design had not thought it
+  through. An alert goes over the GUILD addon channel, which reaches every
+  member running the addon — there is no way to address the guild and leave one
+  person out, so the bytes arrive on the subject's machine whatever their client
+  does with them. `onAlert` refuses to store a claim about yourself and says so
+  in chat, which is the right call: an addon that receives something about you
+  and conceals it from its own user is working against the person running it,
+  and hiding it would only work against someone running the stock build.
+
+  The cost is that this makes **dispute poisoning** (above) as easy as it can
+  be. The subject learns instantly, they are in the guild, they were in the same
+  run, so their retaliatory counter-flag satisfies proof of contact cleanly.
+  What limits it is scope: this only fires when the person flagged is in your
+  guild *and* runs the addon. A pug ninja — probably the common case — is told
+  nothing.
+
+  What was actually wrong was the asymmetry: they found out and the sender had
+  no idea they would. Fixed by a confirmation before anything is sent.
 - **Screenshots.** Once a claim renders on someone else's screen it can be
   pasted into guild chat with the sender's name on it. None of this prevents
   reputation damage; it changes how easy, deniable and scalable it is.

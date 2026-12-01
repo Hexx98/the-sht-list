@@ -25,6 +25,12 @@ Also in this version, and visible outside guild sharing:
   count: nobody chose to be in one together.
 - **The end-of-run rating window is unchanged**: still dungeons and raids only,
   still ten minutes, and `/tsl rate` still ignores a run too short for it.
+- **Telling the guild now asks first.** The confirmation says which of your tags
+  are going and which are staying behind, and — if the player is in your guild —
+  that they will see it too, with your name on it. An alert reaches every guild
+  member running the addon and there is no way to leave one of them out, so the
+  person being reported was always going to find out. Now you know that before
+  you send, not after.
 
 The 1.1.0 section below was finished and packaged but **never published** —
 the decision was to release both features in one go rather than back-to-back,
