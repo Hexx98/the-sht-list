@@ -617,13 +617,30 @@ function alert.debug(arg)
     local a = store()
 
     if what == "status" or what == "" then
-        say(("alerts: %d of %d left today, %d claim(s) of yours outstanding")
-            :format(alert.remaining(), ALERT_CAP, (function()
+        say(("alerts [v%s]: %d of %d left today, %d claim(s) of yours outstanding")
+            :format(ns.version and ns.version() or "?", alert.remaining(), ALERT_CAP, (function()
                 local n = 0; for _ in pairs(a and a.mine or {}) do n = n + 1 end; return n end)()))
         local s = ns.db and ns.db.settings
         say(("  shareAlerts=%s recvAlerts=%s optIn=%s banner=%s")
             :format(tostring(s and s.shareAlerts), tostring(s and s.recvAlerts),
                     tostring(ns.sharing and ns.sharing.enabled()), tostring(s and s.banner)))
+
+        -- A version number is useless here: the TOC says 1.2.0-dev1 for every
+        -- build of this feature, so it cannot tell you whether the client in
+        -- front of you has the thing you are about to test. These probe for the
+        -- objects themselves, which cannot drift from reality the way a
+        -- hand-bumped number does.
+        local function probe(label, present)
+            return label .. " " .. (present and ns.color(ns.GREEN, "yes") or ns.color(ns.RED, "NO"))
+        end
+        local loaded = probe("run-history", ns.runHistory ~= nil)
+            .. ", " .. probe("world-runs", splitTags ~= nil and alert.INSTANCE_ONLY ~= nil)
+            .. ", " .. probe("send-confirm", StaticPopupDialogs
+                                             and StaticPopupDialogs.THESHITLIST_ALERT_CONFIRM ~= nil)
+        say("  loaded: " .. loaded)
+        if not (ns.runHistory and StaticPopupDialogs and StaticPopupDialogs.THESHITLIST_ALERT_CONFIRM) then
+            say(ns.color(ns.RED, "  a NO above means this client is running an older build - /reload it."))
+        end
         local function line(run, label)
             local n = 0
             for _ in pairs(run.members or {}) do n = n + 1 end

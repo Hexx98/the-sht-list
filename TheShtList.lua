@@ -326,6 +326,21 @@ local function removeEntry(guid)
     notify()
 end
 
+-- Which build is actually loaded. Reload-skew has now cost two testing sessions:
+-- a command typed into a client that never loaded the build it belongs to looks
+-- exactly like a command that ran and did nothing, and with two clients open it
+-- is easy to reload one and not the other. So every debug surface says its
+-- version, and the answer is one command away instead of a filesystem check.
+local function version()
+    local v
+    if C_AddOns and C_AddOns.GetAddOnMetadata then
+        v = C_AddOns.GetAddOnMetadata(ADDON, "Version")
+    elseif GetAddOnMetadata then
+        v = GetAddOnMetadata(ADDON, "Version")
+    end
+    return tostring(v or "?")
+end
+
 local function whereAmI()
     local name, itype = GetInstanceInfo()
     if itype and itype ~= "none" and name then return name end
@@ -1174,6 +1189,8 @@ SlashCmdList.THESHITLIST = function(msg)
         elseif which == "alert" then
             if ns.alert and ns.alert.debug then ns.alert.debug(more) else say("alert module didn't load.") end
         else
+            say("running version " .. color("ffffffff", version())
+                .. color(GREY, "  - if that isn't the build you just saved, /reload this client"))
             say("/tsl debug comm | guild | ask | sharing | alert")
         end
     elseif cmd == "" or cmd == "show" then
@@ -1204,6 +1221,7 @@ ns.RED, ns.GREEN, ns.YELLOW, ns.GREY = RED, GREEN, YELLOW, GREY
 ns.color, ns.say, ns.isActive, ns.verdict, ns.describe = color, say, isActive, verdict, describe
 ns.classColored, ns.displayName, ns.populateRatingMenu = classColored, displayName, populateRatingMenu
 ns.castVote, ns.tally, ns.score = castVote, tally, score
+ns.version = version
 ns.loadFailed = function() return loadFailed, markedCount end
 ns.entryCount = function() return entryCount() end
 ns.entryFor = function(snap, create) return entryFor(snap, create) end
